@@ -19,6 +19,20 @@ function vctTerm(sec, R, today) {
 
 /* working days (Mon–Sat) between two dates, both included */
 function vctWorkDays(a, b) { var n = 0; for (var d = a; d <= b; d = vctAdd_(d, 1)) if (new Date(d + 'T00:00:00').getDay() !== 0) n++; return n; }
+/* v2.1: expected working days between two dates from the Admin calendar (working days per month, R.workdays['yyyy-mm']).
+ * A part month counts pro-rata: e.g. 22 working days in December, 4 of 31 days gone → 22 × 4/31 ≈ 2.8.
+ * A month Admin has not filled falls back to Mon–Sat. */
+function vctExpectedDays(a, b, R) {
+  if (!a || !b || b < a) return 0;
+  var wd = (R && R.workdays) || {}, exp = 0, d = a;
+  while (d <= b) {
+    var ym = d.slice(0, 7), y = Number(ym.slice(0, 4)), m = Number(ym.slice(5, 7)), dim = new Date(y, m, 0).getDate();
+    var mEnd = ym + '-' + vctPad_(dim), to = b < mEnd ? b : mEnd, cover = vctDays_(d, to) + 1;
+    if (wd[ym] !== undefined && wd[ym] !== '' && !isNaN(Number(wd[ym]))) exp += Number(wd[ym]) * cover / dim; else exp += vctWorkDays(d, to);
+    d = vctAdd_(mEnd, 1);
+  }
+  return exp;
+}
 
 /*  sec      – class {id, jr, cls, sec, ppw, mpp, enB, enG, termStart, termEnd}
  *  los      – active LOs of that job role + class
@@ -65,10 +79,10 @@ function vctSectionStats(sec, los, sessions, R, today) {
   return o;
 }
 
-/* check-in compliance of a VT: days with a check-in ÷ working days (Mon–Sat) from `from` to today */
-function vctCheckinStats(checkins, from, today) {
+/* check-in compliance of a VT: days with a check-in ÷ expected working days (Admin calendar, pro-rata) from `from` to today */
+function vctCheckinStats(checkins, from, today, R) {
   var days = {}; checkins.forEach(function (c) { if (c.date >= from && c.date <= today) days[c.date] = 1; });
-  var wd = vctWorkDays(from, today), n = Object.keys(days).length, streak = 0;
+  var n = Object.keys(days).length, exp = vctExpectedDays(from, today, R), wd = Math.max(n ? 1 : 0, Math.round(exp)), streak = 0;
   for (var d = today; d >= from; d = vctAdd_(d, -1)) { if (new Date(d + 'T00:00:00').getDay() === 0) continue; if (days[d]) streak++; else if (d !== today) break; }
   return { days: n, work: wd, pct: wd ? Math.min(100, vctPct_(n, wd)) : 0, streak: streak };
 }

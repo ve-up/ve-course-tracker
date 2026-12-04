@@ -10,7 +10,7 @@ var $$ = function (s, r) { return Array.prototype.slice.call((r || document).que
 var RULES = { verify_hours_pct: 50, verify_tick_pct: 60, verify_practical_pct: 50, verify_photo_required: false, credit_cap_pct: 80, rush_pct: 50, drag_pct: 150,
   w4_theory_streak: 3, attendance_warn_pct: 50, min_void_reason_chars: 5, max_periods: 4, backdate_days: CFG.BACKDATE_DAYS, late_hour: CFG.LATE_HOUR,
   pace_green: 90, pace_amber: 70, practical_share_warn: 35, term_start_default: '04-01', term_end_default: '02-28', reminder_hours: 48, offline_login_days: CFG.OFFLINE_LOGIN_DAYS,
-  checkin_gps_required: true, checkin_required: true, comment_overdue_days: 3, vt_notice: '' };
+  checkin_gps_required: true, checkin_required: true, comment_overdue_days: 3, vt_notice: '', auto_complete: true, workdays: {} };
 var DEFAULT_RULES = Object.assign({}, RULES);
 var NOT_HELD = [['Holiday', 'अवकाश|Holiday'], ['Exam', 'परीक्षा|Exam'], ['VT leave', 'VT अवकाश पर|VT on leave'], ['VT other duty', 'VT अन्य ड्यूटी पर|VT on other duty'], ['No students', 'छात्र उपस्थित नहीं|No students'], ['Lab not available', 'लैब/कक्ष उपलब्ध नहीं|Lab not available'], ['Event', 'कार्यक्रम / समारोह|Function / event'], ['Half day', 'आधा दिन (कक्षा नहीं लगी)|Half day (class not held)'], ['Other', 'अन्य|Other']];
 var CARD_TYPES = [['th', 'थ्योरी|Theory'], ['pr', 'प्रैक्टिकल|Practical'], ['mix', 'आधा-आधा|Half-half'], ['rev', 'उपचारात्मक|Remedial']];
@@ -29,7 +29,7 @@ function applyLists(l) {
   var cc = (LISTS.complaint_categories || []).filter(function (x) { return x.active !== false; });
   if (cc.length) COMPLAINT_CATS = cc.map(function (x) { return [x.code, x.hi + '|' + (x.en || x.hi)]; });
 }
-function applyRules(r) { RULES = Object.assign({}, DEFAULT_RULES, r || {}, { verify_photo_required: false }); }
+function applyRules(r) { RULES = Object.assign({}, DEFAULT_RULES, r || {}, { verify_photo_required: false, auto_complete: true }); }
 
 /* ---------- language ---------- */
 var LANG = localStorage.getItem('vct_lang') || 'hi';
@@ -133,9 +133,9 @@ function bundledCur(code) {
   return getJSON('data/cur/' + code + '.json').then(function (c) { c.id = code; S.cur[code] = c; return DB.put('cur', c).then(function () { return c; }); });
 }
 function ensureAllCurricula() { var c = {}; mySections().forEach(function (s) { c[s.jr] = 1; }); return Promise.all(Object.keys(c).map(ensureCurriculum)); }
-function mySections() { return S.sections.filter(function (s) { return s.active !== false; }).sort(function (a, b) { return a.cls - b.cls || (a.sec < b.sec ? -1 : 1); }); }
+function mySections() { return S.sections.filter(function (s) { return s.active !== false; }).sort(function (a, b) { return a.cls - b.cls || (a.jrName < b.jrName ? -1 : 1); }); }
 function findSec(id) { return S.sections.filter(function (s) { return s.id === id; })[0]; }
-function secLabel(s) { return L('कक्षा ', 'Class ') + s.cls + '-' + s.sec + ' · ' + s.jrName; }
+function secLabel(s) { return L('कक्षा ', 'Class ') + s.cls + ' · ' + s.jrName; }
 function sessionsOf(sec, exceptId) {
   return S.forms.filter(function (f) { return f.type === 'session' && f.status === 'submitted' && f.secId === sec.id && f.id !== exceptId; })
     .sort(function (a, b) { return a.date < b.date ? -1 : a.date > b.date ? 1 : String(a.created || '') < String(b.created || '') ? -1 : 1; });
@@ -384,7 +384,7 @@ function forcePwChange(uid, oldPw, token, serverUid) {
   return new Promise(function (res, rej) {
     modal('<h2>🔑 ' + L('नया पासवर्ड बनाएँ', 'Set a new password') + '</h2><p class="small">' + L('पहली बार लॉगिन – सुरक्षा के लिए अपना नया पासवर्ड बनाएँ।', 'First login – choose your own new password.') + '</p>' +
       '<label>' + L('नया पासवर्ड (कम से कम 6 अक्षर, अंक सहित)', 'New password (min 6 chars, with a digit)') + '</label><input id="fpN" type="password"><label>' + L('दोबारा लिखें', 'Repeat') + '</label><input id="fpN2" type="password">' +
-      '<div class="btns"><button class="btn ghost" id="fpNo">' + L('रद्द करें', 'Cancel') + '</button><button class="btn" id="fpOk">' + L('सहेजें', 'Save') + '</button></div>', function (b) {
+      '<div class="btns"><button class="btn ghost" id="fpNo">' + L('रद्द करें', 'Cancel') + '</button><button class="btn" id="fpOk">' + 'Submit' + '</button></div>', function (b) {
       $('#fpNo', b).onclick = function () { closeModal(); rej(new Error(L('नया पासवर्ड बनाए बिना लॉगिन नहीं होगा', 'Login needs a new password'))); };
       $('#fpOk', b).onclick = function () {
         var n = $('#fpN', b).value, btn = this;
@@ -439,18 +439,18 @@ function viewSetup() {
   var p = S.profile || { name: S.user.name || '', mobile: S.user.mobile || '' };
   var locked = !!(p.udise && S.forms.length), secs = mySections();
   render((isSetupDone() ? formHead(L('मेरी जानकारी', 'My details')) : '<h1>' + L('मेरी जानकारी', 'My details') + '</h1>') + (!isSetupDone() ? '<p class="small muted">' + L('सिर्फ़ एक बार भरना है। बाद में सेटिंग्स से बदल सकते हैं।', 'Fill only once. You can change it later from Settings.') + '</p>' : '') +
-    '<div class="card"><div class="q"><span class="stepno">1</span>' + L('आप', 'You') + '</div>' +
+    '<div class="card"><div class="q"><span class="stepno">1</span>' + L('आप', 'You') + ' ' + qh('me') + '</div>' +
     '<label>' + L('नाम', 'Name') + ' <span class="req">*</span></label><input id="pName" maxlength="80" value="' + esc(p.name) + '">' +
     '<label>' + L('मोबाइल नंबर', 'Mobile number') + ' <span class="req">*</span></label><input id="pMob" inputmode="numeric" maxlength="10" value="' + esc(p.mobile) + '">' +
-    '<label>' + L('VTP (प्रशिक्षण प्रदाता)', 'VTP (training provider)') + ' <span class="req">*</span></label><select id="pVtp"><option value="">— ' + L('चुनें', 'Select') + ' —</option>' + S.vtps.map(function (v) { return opt(v, v, p.vtp); }).join('') + '</select></div>' +
-    '<div class="card"><div class="q"><span class="stepno">2</span>' + L('विद्यालय', 'School') + '</div>' +
+    '<label>' + L('VTP (प्रशिक्षण प्रदाता)', 'VTP (training provider)') + ' <span class="req">*</span> ' + qh('vtp') + '</label><select id="pVtp"><option value="">— ' + L('चुनें', 'Select') + ' —</option>' + S.vtps.map(function (v) { return opt(v, v, p.vtp); }).join('') + '</select></div>' +
+    '<div class="card"><div class="q"><span class="stepno">2</span>' + L('विद्यालय', 'School') + ' ' + qh('school') + '</div>' +
     (p.udise ? '<div class="alert ok"><b>' + esc(p.school) + '</b><br>UDISE ' + esc(p.udise) + ' · ' + esc(p.district) + (p.block ? ' · ' + esc(p.block) : '') + '</div>' : '') +
     (locked ? '<p class="small muted">' + L('इस स्कूल पर एंट्री हो चुकी है, इसलिए स्कूल बदला नहीं जा सकता।', 'Entries exist for this school, so it cannot be changed.') + '</p>' : '<div id="schoolPick"><p class="small muted">' + L('स्कूल सूची लोड हो रही है…', 'Loading school list…') + '</p></div>') + '</div>' +
-    '<div class="card"><div class="q"><span class="stepno">3</span>' + L('मेरी VE कक्षाएँ', 'My VE classes') + '</div>' +
+    '<div class="card"><div class="q"><span class="stepno">3</span>' + L('मेरी VE कक्षाएँ', 'My VE classes') + ' ' + qh('classes') + '</div>' +
     (secs.length ? secs.map(function (s) { return '<div class="list-item"><div class="grow"><b>' + esc(secLabel(s)) + '</b><div class="tiny muted">' + L('पीरियड/सप्ताह ', 'Periods/week ') + s.ppw + ' × ' + s.mpp + L(' मि.', ' min') + ' · ' + L('नामांकन ', 'Enrolled ') + L('बालक ', 'B ') + s.enB + ' / ' + L('बालिका ', 'G ') + s.enG + '</div></div><button class="btn ghost sm" data-edit="' + s.id + '">' + L('बदलें', 'Edit') + '</button></div>'; }).join('')
       : '<p class="small muted">' + L('जिन कक्षा-सेक्शन को आप VE पढ़ाते हैं, उन्हें जोड़ें।', 'Add each class-section where you teach VE.') + '</p>') +
     '<button class="btn teal block" id="secAdd" style="margin-top:10px">＋ ' + L('कक्षा जोड़ें', 'Add class') + '</button></div>' +
-    (isSetupDone() ? '<div class="submit-bar two"><button class="btn ghost" id="pCancel">✕ ' + L('रद्द करें', 'Cancel') + '</button><button class="btn" id="pSave">' + L('सहेजें', 'Save') + ' →</button></div>' : '<button class="btn block" id="pSave" style="min-height:54px">' + L('सहेजें और शुरू करें', 'Save and start') + ' →</button>'));
+    (isSetupDone() ? '<div class="submit-bar two"><button class="btn ghost" id="pCancel">✕ ' + L('रद्द करें', 'Cancel') + '</button><button class="btn" id="pSave">' + 'Submit →</button></div>' : '<button class="btn block" id="pSave" style="min-height:54px">' + L('Submit करें और शुरू करें', 'Submit and start') + ' →</button>'));
   var setupDirty = function () { var d = collectProfile(), p0 = S.profile || {}; return !!S._draftSchool || d.name !== (p0.name || '') || d.mobile !== (p0.mobile || '') || d.vtp !== (p0.vtp || ''); };
   var cancelSetup = function () { leaveForm(setupDirty, '#settings'); var r = location.hash; setTimeout(function () { if (location.hash !== r) { S._draftProfile = null; S._draftSchool = null; } }, 50); };
   if (isSetupDone()) { $('#fBack').onclick = cancelSetup; $('#pCancel').onclick = cancelSetup; }
@@ -476,7 +476,7 @@ function viewSetup() {
     fix.forEach(function (s) { s.udise = np.udise; });
     kvSet('profile', np).then(function () { return saveMasters('profile', [np]); })
       .then(function () { if (fix.length) return DB.putMany('sections', fix).then(function () { return saveMasters('sections', fix); }); })
-      .then(function () { return bootstrap(); }).then(ensureAllCurricula).then(function () { toast(L('सहेजा ✓', 'Saved ✓')); route('#home'); }, function () { toast(L('पाठ्यक्रम लोड नहीं हुआ – इंटरनेट जाँचें', 'Curriculum did not load – check internet')); });
+      .then(function () { return bootstrap(); }).then(ensureAllCurricula).then(function () { toast(L('Submit हुआ ✓', 'Submitted ✓')); route('#home'); }, function () { toast(L('पाठ्यक्रम लोड नहीं हुआ – इंटरनेट जाँचें', 'Curriculum did not load – check internet')); });
   };
 }
 function blocksOf(list, district) { var b = {}; list.forEach(function (s) { if (s[2] === district && s[3]) b[s[3]] = 1; }); return Object.keys(b).sort(); }
@@ -516,23 +516,22 @@ function schoolPicker(list, p, onPick) {
 function sectionModal(s, school) {
   if (!needOnline()) return;
   var hasData = s && S.forms.some(function (f) { return f.secId === s.id; });
-  var d = s ? { sector: s.sector, jr: s.jr, cls: s.cls, sec: s.sec } : { sector: '', jr: '', cls: '', sec: 'A' };
+  var d = s ? { sector: s.sector, jr: s.jr, cls: s.cls } : { sector: '', jr: '', cls: '' };
   var sectors = {}; S.jobroles.forEach(function (j) { sectors[j.sector] = 1; });
   modal('<h2>' + (s ? L('कक्षा बदलें', 'Edit class') : L('नई कक्षा', 'New class')) + '</h2>' +
     (hasData ? '<div class="alert">' + esc(secLabel(s)) + '<br><span class="small">' + L('इस कक्षा की एंट्री हो चुकी है – सिर्फ़ पीरियड और नामांकन बदल सकते हैं।', 'Entries exist – only periods and enrolment can be changed.') + '</span></div>' :
-      '<label>' + L('सेक्टर', 'Sector') + ' <span class="req">*</span></label>' + chipRow('sector', Object.keys(sectors).sort().map(function (x) { return [x, x]; }), d.sector) +
-      '<div id="jrBox"></div><div id="clsBox"></div>' +
-      '<label>' + L('सेक्शन', 'Section') + ' <span class="req">*</span></label>' + chipRow('sec', 'ABCDEF'.split('').map(function (x) { return [x, x]; }), d.sec)) +
-    '<div class="stp-row"><span class="lbl">' + L('VE पीरियड / सप्ताह', 'VE periods / week') + '</span>' + stepper('mPpw', s ? s.ppw : 6, 1, 20) + '</div>' +
+      '<label>' + L('सेक्टर', 'Sector') + ' <span class="req">*</span> ' + qh('sector') + '</label><select id="mSector"><option value="">— ' + L('सेक्टर चुनें', 'Select sector') + ' —</option>' + Object.keys(sectors).sort().map(function (x) { return opt(x, x, d.sector); }).join('') + '</select>' +
+      '<div id="jrBox"></div><div id="clsBox"></div>') +
+    '<div class="stp-row"><span class="lbl">' + L('VE पीरियड / सप्ताह', 'VE periods / week') + ' ' + qh('ppw') + '</span>' + stepper('mPpw', s ? s.ppw : 6, 1, 20) + '</div>' +
     '<div class="stp-row"><span class="lbl">' + L('मिनट / पीरियड', 'Minutes / period') + '</span>' + stepper('mMpp', s ? s.mpp : 40, 20, 90, 5) + '</div>' +
-    '<label>' + L('VE में नामांकित छात्र', 'Students enrolled in VE') + '</label>' +
+    '<label>' + L('VE में नामांकित छात्र', 'Students enrolled in VE') + ' ' + qh('enrol') + '</label>' +
     '<div class="stp-row"><span class="lbl">👦 ' + L('बालक', 'Boys') + '</span>' + stepper('mEnB', s ? s.enB : 0, 0, 150) + '</div>' +
     '<div class="stp-row"><span class="lbl">👧 ' + L('बालिका', 'Girls') + '</span>' + stepper('mEnG', s ? s.enG : 0, 0, 150) + '</div>' +
-    '<details' + (s && s.termStart ? ' open' : '') + ' style="margin-top:8px"><summary class="small">📅 ' + L('सत्र तिथियाँ (राज्य डिफ़ॉल्ट: ', 'Term dates (state default: ') + esc(termDefaultText()) + ')</summary>' +
+    '<details' + (s && s.termStart ? ' open' : '') + ' style="margin-top:8px"><summary class="small">📅 ' + L('सत्र तिथियाँ (राज्य डिफ़ॉल्ट: ', 'Term dates (state default: ') + esc(termDefaultText()) + ') ' + qh('term') + '</summary>' +
     '<p class="tiny muted">' + L('सिर्फ़ तभी बदलें जब इस कक्षा का सत्र राज्य की तिथियों से अलग हो। कारण लिखना ज़रूरी है।', 'Change only if this class\'s term differs from the state dates. A reason is required.') + '</p>' +
     '<div class="grid2"><div><label>' + L('आरंभ', 'Start') + '</label><input type="date" id="mTs" value="' + esc(s && s.termStart || '') + '"></div><div><label>' + L('समाप्ति', 'End') + '</label><input type="date" id="mTe" value="' + esc(s && s.termEnd || '') + '"></div></div>' +
     '<label>' + L('कारण', 'Reason') + '</label><input id="mTr" maxlength="100" value="' + esc(s && s.termReason || '') + '"></details>' +
-    '<div class="btns"><button class="btn ghost" id="mNo">' + L('रद्द करें', 'Cancel') + '</button><button class="btn" id="mOk">' + L('सहेजें', 'Save') + '</button></div>' +
+    '<div class="btns"><button class="btn ghost" id="mNo">' + L('रद्द करें', 'Cancel') + '</button><button class="btn" id="mOk">' + 'Submit' + '</button></div>' +
     (s && !hasData ? '<button class="btn red block sm" id="mDel" style="margin-top:8px">✕ ' + L('यह कक्षा हटाएँ', 'Remove this class') + '</button>' : ''), function (b) {
     bindSteppers(b);
     function drawRole() {
@@ -548,22 +547,22 @@ function sectionModal(s, school) {
       $('#clsBox', b).innerHTML = j ? '<label>' + L('कक्षा', 'Class') + ' <span class="req">*</span></label>' + chipRow('cls', j.classes.map(function (c) { return [c, c]; }), d.cls) : '';
       bindChipRow(b, 'cls', function (v) { d.cls = Number(v); });
     }
-    if (!hasData) { bindChipRow(b, 'sector', function (v) { d.sector = v; d.jr = ''; drawRole(); }); bindChipRow(b, 'sec', function (v) { d.sec = v; }); drawRole(); }
+    if (!hasData) { $('#mSector', b).onchange = function () { d.sector = this.value; d.jr = ''; drawRole(); }; drawRole(); }
     $('#mNo', b).onclick = closeModal;
     var del = $('#mDel', b); if (del) del.onclick = function () { s.active = false; s.updated = Date.now(); DB.put('sections', s).then(function () { return saveMasters('sections', [s]); }).then(function () { closeModal(); viewSetup(); }); };
     $('#mOk', b).onclick = function () {
       var ppw = num($('#mPpw', b).value), mpp = num($('#mMpp', b).value), enB = num($('#mEnB', b).value), enG = num($('#mEnG', b).value);
-      if (!d.jr || !d.cls || !d.sec) return toast(L('सेक्टर, जॉब रोल, कक्षा और सेक्शन चुनें', 'Choose sector, job role, class and section'));
+      if (!d.jr || !d.cls) return toast(L('सेक्टर, जॉब रोल और कक्षा चुनें', 'Choose sector, job role and class'));
       if (!(ppw >= 1 && ppw <= 20) || !(mpp >= 20 && mpp <= 90)) return toast(L('पीरियड 1–20 और मिनट 20–90 के बीच भरें', 'Periods 1–20 and minutes 20–90'));
       if (enB + enG < 1) return toast(L('नामांकित छात्रों की संख्या भरें', 'Enter the number of enrolled students'));
       var ts = $('#mTs', b).value, te = $('#mTe', b).value, tr = $('#mTr', b).value.trim();
       if ((ts || te) && !(ts && te)) return toast(L('सत्र की आरंभ और समाप्ति दोनों तिथियाँ भरें', 'Enter both term start and end'));
       if (ts && te && te <= ts) return toast(L('समाप्ति तिथि आरंभ के बाद होनी चाहिए', 'End must be after start'));
       if (ts && tr.length < 5) return toast(L('सत्र तिथि बदलने का कारण लिखें', 'Write why the term dates differ'));
-      var dup = mySections().filter(function (x) { return x.jr === d.jr && Number(x.cls) === Number(d.cls) && x.sec === d.sec && (!s || x.id !== s.id); })[0];
-      if (dup) return toast(L('यह कक्षा पहले से जुड़ी है', 'This class already exists'));
+      var dup = mySections().filter(function (x) { return x.jr === d.jr && Number(x.cls) === Number(d.cls) && (!s || x.id !== s.id); })[0];
+      if (dup) return toast(L('यह जॉब रोल और कक्षा पहले से जुड़ी है – एक से ज़्यादा सेक्शन हों तो नामांकन जोड़कर भरें', 'This job role and class already exist – for more than one section, enter the combined enrolment'));
       var j = role(d.jr), rec = s || { id: S.user.uid + '-S' + uid36(), created: Date.now(), ay: academicYear(), vt: S.user.uid };
-      Object.assign(rec, { udise: school.udise, jr: d.jr, jrName: j.name, sector: j.sector, cls: Number(d.cls), sec: d.sec, ppw: ppw, mpp: mpp, enB: enB, enG: enG, termStart: ts || '', termEnd: te || '', termReason: ts ? tr : '', active: true, updated: Date.now() });
+      Object.assign(rec, { udise: school.udise, jr: d.jr, jrName: j.name, sector: j.sector, cls: Number(d.cls), ppw: ppw, mpp: mpp, enB: enB, enG: enG, termStart: ts || '', termEnd: te || '', termReason: ts ? tr : '', active: true, updated: Date.now() });
       if (!s) S.sections.push(rec);
       ensureCurriculum(d.jr).catch(function () {}).then(function () { return DB.put('sections', rec); }).then(function () { return saveMasters('sections', [rec]); }).then(function () { closeModal(); viewSetup(); });
     };
@@ -575,14 +574,14 @@ function viewHome() {
   if (!isSetupDone()) return route('#setup');
   var ci = checkinToday(), t = today(), dates = [];
   for (var i = 1; i <= RULES.backdate_days; i++) dates.push(addDays(t, -i));
-  var h = '<p class="small muted" style="margin:2px 0 8px">' + wday(t) + ', ' + fmtDate(t) + ' · ' + esc(S.profile.school) + '</p>' +
+  var h = '<p class="small muted" style="margin:2px 0 8px">' + wday(t) + ', ' + fmtDate(t) + ' · ' + esc(S.profile.school) + ' ' + qh('checkin') + '</p>' +
     (RULES.vt_notice ? '<div class="alert">📢 ' + esc(RULES.vt_notice) + '</div>' : '') + homeCommentsHtml() +
     (ci ? '<button class="big done" id="hCi"><span class="ic">✅</span><span>' + L('आज का Check-in हो गया', 'Checked in today') + '<small>' + esc(ci.time) + (ci.sync === 'synced' ? ' · synced' : ' · ' + L('sync बाकी', 'sync pending')) + '</small></span></button>'
       : '<button class="big" id="hCi"><span class="ic">📍</span><span>' + L('आज का Check-in करें', 'Check in for today') + '<small>' + L('सेल्फ़ी + लोकेशन', 'Selfie + location') + '</small></span></button>') +
-    '<h2 style="margin-top:18px">' + L('मेरी कक्षाएँ – आज का सत्र', 'My classes – today\'s session') + '</h2>';
+    '<h2 style="margin-top:18px">' + L('मेरी कक्षाएँ – आज का सत्र', 'My classes – today\'s session') + ' ' + qh('home') + '</h2>';
   mySections().forEach(function (s) {
     var e = entryFor(s, t), pr = secProgress(s), missed = dates.filter(function (d) { return !entryFor(s, d); });
-    h += '<div class="cls-card' + (e ? ' ok' : '') + '"><div class="row between"><span class="t">' + esc(L('कक्षा ', 'Class ') + s.cls + '-' + s.sec) + '</span>' + (pr ? '<span class="small"><b>' + pr.pct + '%</b> ' + L('पाठ्यक्रम', 'course') + '</span>' : '') + '</div>' +
+    h += '<div class="cls-card' + (e ? ' ok' : '') + '"><div class="row between"><span class="t">' + esc(L('कक्षा ', 'Class ') + s.cls) + '</span>' + (pr ? '<span class="small"><b>' + pr.pct + '%</b> ' + L('पाठ्यक्रम', 'course') + ' ' + qh('coursepct') + '</span>' : '') + '</div>' +
       '<div class="small muted">' + esc(s.jrName) + '</div>' + (pr ? bar(pr.pct) : '') +
       (e ? '<div class="alert ok" style="margin:8px 0 0">✓ ' + (e.held ? L('आज भरा: ', 'Filled today: ') + e.periods + L(' पीरियड, ', ' period(s), ') + e.present + L(' उपस्थित', ' present') : L('आज: सत्र नहीं हुआ', 'Today: not held')) + '</div>'
         : '<button class="btn block" data-new="' + s.id + '|' + t + '">＋ ' + L('आज का सत्र भरें', 'Fill today\'s session') + '</button>') +
@@ -605,9 +604,9 @@ function viewCheckin() {
     '<p class="small">' + L('लोकेशन: ', 'Location: ') + ci.lat + ', ' + ci.lng + ' (±' + ci.acc + ' m)</p><a class="btn block" href="#home">' + L('होम पर जाएँ', 'Go home') + '</a></div>');
   var c = { selfie: null, loc: null };
   render(formHead(L('आज का Check-in', 'Today\'s check-in')) + '<div class="card"><p class="small muted">' + fmtDate(today()) + ' · ' + esc(S.profile.school) + '</p>' +
-    '<div class="q"><span class="stepno">1</span>' + L('सेल्फ़ी लें', 'Take a selfie') + '</div><input type="file" id="ciCam" accept="image/*" capture="user" class="hidden">' +
+    '<div class="q"><span class="stepno">1</span>' + L('सेल्फ़ी लें', 'Take a selfie') + ' ' + qh('selfie') + '</div><input type="file" id="ciCam" accept="image/*" capture="user" class="hidden">' +
     '<button class="btn ghost block" id="ciShot" style="min-height:54px">📷 ' + L('कैमरा खोलें', 'Open camera') + '</button><div id="ciPrev"></div>' +
-    '<div class="q"><span class="stepno">2</span>' + L('लोकेशन', 'Location') + '</div><div id="ciLoc" class="small muted">' + L('लोकेशन ली जा रही है…', 'Getting location…') + '</div>' +
+    '<div class="q"><span class="stepno">2</span>' + L('लोकेशन', 'Location') + ' ' + qh('location') + '</div><div id="ciLoc" class="small muted">' + L('लोकेशन ली जा रही है…', 'Getting location…') + '</div>' +
     '<button class="btn ghost sm" id="ciRetry" style="margin-top:6px">↻ ' + L('दोबारा लोकेशन लें', 'Retry location') + '</button>' +
     '<div class="submit-bar two"><button class="btn ghost" id="ciCancel">✕ ' + L('रद्द करें', 'Cancel') + '</button><button class="btn teal" id="ciSave">✓ ' + L('Check-in दर्ज करें', 'Record check-in') + '</button></div></div>');
   var ciDirty = function () { return !!c.selfie; };
@@ -649,10 +648,14 @@ function deriveSession(f, sec) {
   f.los = los; f.split = sp; f.hours = r1(f.periods * num(f.mpp) / 60);
   var th = 0, pr = 0; Object.keys(sp).forEach(function (k) { th += sp[k].th; pr += sp[k].pr; });
   f.stype = th + pr === 0 ? 'Remedial' : th > 0 && pr > 0 ? 'Mixed' : pr > 0 ? 'Practical' : 'Theory';
-  var tab = loTable(sec, f.id); f.loStatus = {}; f.done = f.done || {};
-  los.forEach(function (id) { var x = sp[id]; if (x.th + x.pr <= 0) return; var m = tab.map[id]; f.loStatus[id] = f.done[id] ? 'Completed' : (m && m.n ? 'Continuing' : 'Started'); });
-  Object.keys(f.done).forEach(function (id) { if (!f.loStatus[id]) delete f.done[id]; });
   f.ticks = (f.ticks || []).filter(function (t) { return los.indexOf(t.split('|')[0]) >= 0; });
+  // v2.1: no "LO complete" button – an LO completes by itself when all its topics/activities are ticked and the hours rule is met
+  var tab = loTable(sec, f.id), after = loTable(sec, f.id, Object.assign({}, f, { status: 'submitted' })); f.loStatus = {}; f.done = {};
+  los.forEach(function (id) {
+    var x = sp[id]; if (x.th + x.pr <= 0) return; var m = tab.map[id], a = after.map[id];
+    if (a && a.claimed) { f.loStatus[id] = 'Completed'; if (!(m && m.claimed)) f.done[id] = true; }
+    else f.loStatus[id] = m && m.n ? 'Continuing' : 'Started';
+  });
 }
 function viewSession() {
   if (!isSetupDone()) return route('#setup');
@@ -683,11 +686,12 @@ function viewSession() {
     if (sp.pr > 0) lo.pa.forEach(function (t, j) { items.push([id + '|p|' + j, t, L('प्रैक्टिकल', 'practical')]); });
     var pend = items.filter(function (it) { return !x.ticks[it[0]]; }), before = items.filter(function (it) { return x.ticks[it[0]]; });
     var chip = function (it) { return '<button type="button" class="tchip' + (f.ticks.indexOf(it[0]) >= 0 ? ' on' : '') + '" data-tick="' + esc(it[0]) + '">' + esc(it[1]) + (it[2] ? '<span class="tg">(' + it[2] + ')</span>' : '') + '</button>'; };
-    o += '<p class="small" style="margin:8px 0 2px"><b>' + L('आज क्या कराया? (टैप करें)', 'What was done today? (tap)') + '</b></p>' + (pend.length ? pend.map(chip).join('') : '<p class="tiny muted">' + L('सब टॉपिक पहले हो चुके – जो आज दोहराया वह नीचे टैप करें।', 'All done earlier – tap what you repeated below.') + '</p>') +
+    o += '<p class="small" style="margin:8px 0 2px"><b>' + L('आज क्या कराया? (टैप करें)', 'What was done today? (tap)') + '</b> ' + qh('topics') + '</p>' + (pend.length ? pend.map(chip).join('') : '<p class="tiny muted">' + L('सब टॉपिक पहले हो चुके – जो आज दोहराया वह नीचे टैप करें।', 'All done earlier – tap what you repeated below.') + '</p>') +
       (before.length ? '<details' + (pend.length ? '' : ' open') + '><summary class="small muted">' + L('पहले हो चुके', 'Done earlier') + ' (' + before.length + ') ✓</summary>' + before.map(chip).join('') + '</details>' : '');
-    var full = x.A + add >= pl.ph - 0.05;
-    o += (full && !f.done[id] ? '<p class="tiny" style="color:var(--red)">⏱ ' + L('इस LO के तय घंटे पूरे हो रहे हैं – क्या यह पूरा हुआ?', 'Planned hours are reached – is this LO complete?') + '</p>' : '') +
-      '<button type="button" class="btn ghost donebtn' + (f.done[id] ? ' on' : '') + '" data-done="' + id + '">' + (f.done[id] ? '✓ ' + L('यह LO पूरा हुआ (हटाने के लिए टैप)', 'LO completed (tap to undo)') : L('यह LO पूरा हुआ ✓', 'This LO is complete ✓')) + '</button></div>';
+    var y = loTable(sec, f.id, Object.assign({}, f, { status: 'submitted' })).map[id];
+    o += '<div class="autodone">' + (x.claimed ? '✓ ' + L('यह LO पहले ही पूरा है', 'This LO is already complete') :
+      y && y.claimed ? '🎉 <b>' + L('इस सत्र के बाद यह LO अपने-आप पूरा हो जाएगा', 'This LO will complete automatically with this session') + '</b>' :
+      '⏳ ' + L('LO अपने-आप पूरा होगा जब: ', 'The LO completes by itself when: ') + [y && y.leftT ? L(y.leftT + ' थ्योरी टॉपिक', y.leftT + ' theory topic(s)') : '', y && y.leftP ? L(y.leftP + ' प्रैक्टिकल गतिविधि', y.leftP + ' practical activit(ies)') : ''].filter(Boolean).join(' + ') + (y && (y.leftT || y.leftP) ? L(' और टिक हों', ' more are ticked') : '') + (y && y.hoursLeft > 0.05 ? ((y.leftT || y.leftP) ? L(' और ', ' and ') : '') + L('लगभग ' + r1(y.hoursLeft) + ' घंटे और पढ़ाया जाए', 'about ' + r1(y.hoursLeft) + ' more hours are taught') : '')) + ' ' + qh('autodone') + '</div></div>';
     return o;
   }
   function draw() {
@@ -696,39 +700,39 @@ function viewSession() {
     if (f.held) { fillCards(sec); deriveSession(f, sec); }
     var tab = loTable(sec, f.id), n = 1;
     var h = formHead(L('सत्र भरें', 'Fill session')) + '<div class="card">' +
-      '<div class="q"><span class="stepno">' + (n++) + '</span>' + L('कक्षा', 'Class') + '</div>' + chipRow('sec', mySections().map(function (s) { return [s.id, L('कक्षा ', 'Class ') + s.cls + '-' + s.sec + ' · ' + s.jrName]; }), f.secId) +
-      '<div class="q"><span class="stepno">' + (n++) + '</span>' + L('तारीख', 'Date') + '</div>' + chipRow('date', dates.map(function (d, k) { return [d, (k === 0 ? L('आज', 'Today') : k === 1 ? L('कल', 'Yesterday') : wday(d)) + ' ' + fmtDate(d).slice(0, 5), !!entryFor(sec, d)]; }), f.date) +
+      '<div class="q"><span class="stepno">' + (n++) + '</span>' + L('कक्षा', 'Class') + ' ' + qh('sclass') + '</div>' + chipRow('sec', mySections().map(function (s) { return [s.id, L('कक्षा ', 'Class ') + s.cls + ' · ' + s.jrName]; }), f.secId) +
+      '<div class="q"><span class="stepno">' + (n++) + '</span>' + L('तारीख', 'Date') + ' ' + qh('date') + '</div><div class="datenote">📅 ' + L('जिस दिन सत्र लिया गया, वही तारीख चुनें', 'Choose the date on which the session was actually taken') + '</div>' + chipRow('date', dates.map(function (d, k) { return [d, (k === 0 ? L('आज', 'Today') : k === 1 ? L('कल', 'Yesterday') : wday(d)) + ' ' + fmtDate(d).slice(0, 5), !!entryFor(sec, d)]; }), f.date) +
       (entryFor(sec, f.date) ? '<div class="alert err small" style="margin-top:6px">' + L('इस तारीख की एंट्री पहले से है', 'An entry already exists for this date') + '</div>' : '') +
-      '<div class="q"><span class="stepno">' + (n++) + '</span>' + L('कक्षा हुई?', 'Was the class held?') + '</div><div class="seg" id="sHeld"><button type="button" data-v="1" class="' + (f.held ? 'on' : '') + '">✓ ' + L('हाँ', 'Yes') + '</button><button type="button" data-v="0" class="' + (!f.held ? 'on' : '') + '">✕ ' + L('नहीं', 'No') + '</button></div>';
+      '<div class="q"><span class="stepno">' + (n++) + '</span>' + L('कक्षा हुई?', 'Was the class held?') + ' ' + qh('held') + '</div><div class="seg" id="sHeld"><button type="button" data-v="1" class="' + (f.held ? 'on' : '') + '">✓ ' + L('हाँ', 'Yes') + '</button><button type="button" data-v="0" class="' + (!f.held ? 'on' : '') + '">✕ ' + L('नहीं', 'No') + '</button></div>';
     if (!f.held) {
-      h += '<div class="q"><span class="stepno">' + (n++) + '</span>' + L('क्यों नहीं हुई?', 'Why not held?') + '</div>' + chipRow('reason', NOT_HELD.map(function (r) { return [r[0], LL(r[1])]; }), f.reason) +
+      h += '<div class="q"><span class="stepno">' + (n++) + '</span>' + L('क्यों नहीं हुई?', 'Why not held?') + ' ' + qh('reason') + '</div>' + chipRow('reason', NOT_HELD.map(function (r) { return [r[0], LL(r[1])]; }), f.reason) +
         '<div id="rOther" class="' + (f.reason === 'Other' ? '' : 'hidden') + '"><label>' + L('कारण लिखें', 'Write the reason') + '</label><input id="sReasonTxt" maxlength="100" value="' + esc(f.reasonOther || '') + '"></div>';
     } else {
-      h += '<div class="q"><span class="stepno">' + (n++) + '</span>' + L('कितना समय पढ़ाया?', 'How much time was taught?') + '</div>' +
+      h += '<div class="q"><span class="stepno">' + (n++) + '</span>' + L('कितना समय पढ़ाया?', 'How much time was taught?') + ' ' + qh('time') + '</div>' +
         '<div class="seg" id="sPer">' + [1, 2, 3, 4].map(function (k) { return '<button type="button" data-v="' + k + '" class="' + (f.periods === k ? 'on' : '') + '">' + k + ' ' + L('पीरियड', 'period') + '</button>'; }).join('') + '</div>' +
         '<div class="stp-row"><span class="lbl">' + L('मिनट / पीरियड', 'Minutes / period') + '</span>' + stepper('sMpp', f.mpp, 20, 90, 5) + '</div>' +
         '<p class="small" style="margin:0">= <b>' + (f.periods * f.mpp) + L(' मिनट', ' min') + ' (' + r1(f.periods * f.mpp / 60) + L(' घंटे', ' h') + ')</b></p>' +
-        '<div class="q"><span class="stepno">' + (n++) + '</span>' + L('क्या पढ़ाया? (हर पीरियड का LO)', 'What was taught? (LO of each period)') + '</div>';
+        '<div class="q"><span class="stepno">' + (n++) + '</span>' + L('क्या पढ़ाया? (हर पीरियड का LO)', 'What was taught? (LO of each period)') + ' ' + qh('lotype') + '</div>';
       f.cards.forEach(function (c, k) {
         h += '<div class="pcard"><b class="small">' + L('पीरियड ', 'Period ') + (k + 1) + '</b>' + loBtn(tab, k, c.lo) +
           '<div class="seg" data-ct="' + k + '" style="margin-top:6px">' + CARD_TYPES.map(function (t) { return '<button type="button" data-v="' + t[0] + '" class="' + (c.t === t[0] ? 'on' : '') + '">' + LL(t[1]) + '</button>'; }).join('') + '</div>' +
           '<p class="cnote">ⓘ ' + esc(LL(CARD_NOTES[c.t] || CARD_NOTES.th)) + '</p></div>';
       });
       f.los.forEach(function (id) { if (tab.map[id]) h += loBlock(sec, tab, id); });
-      h += '<div class="q"><span class="stepno">' + (n++) + '</span>' + L('आज कितने छात्र उपस्थित?', 'How many students present today?') + '</div>' +
+      h += '<div class="q"><span class="stepno">' + (n++) + '</span>' + L('आज कितने छात्र उपस्थित?', 'How many students present today?') + ' ' + qh('present') + '</div>' +
         '<div class="enrol">' + L('VE में नामांकित छात्र: ', 'Students enrolled in VE: ') + '👦 <b>' + sec.enB + '</b> ' + L('बालक', 'boys') + ' · 👧 <b>' + sec.enG + '</b> ' + L('बालिका', 'girls') + ' · ' + L('कुल ', 'total ') + '<b>' + (sec.enB + sec.enG) + '</b></div>' +
         '<div class="stp-row"><span class="lbl">👦 ' + L('बालक', 'Boys') + ' <span class="tiny muted">/ ' + sec.enB + '</span></span>' + stepper('sPB', f.presB, 0, sec.enB) + '</div>' +
         '<div class="stp-row"><span class="lbl">👧 ' + L('बालिका', 'Girls') + ' <span class="tiny muted">/ ' + sec.enG + '</span></span>' + stepper('sPG', f.presG, 0, sec.enG) + '</div>' +
         '<p class="small" style="margin:0">' + L('कुल उपस्थित: ', 'Total present: ') + '<b id="sTot">' + (f.presB + f.presG) + ' / ' + (sec.enB + sec.enG) + '</b></p>';
       if (f.cards.some(function (c) { return c.t === 'rev'; })) {
         f.remN = Math.min(num(f.remN), f.presB + f.presG);
-        h += '<div class="q"><span class="stepno">' + (n++) + '</span>🩹 ' + L('उपचारात्मक: कितने छात्रों को दोबारा पढ़ाया?', 'Remedial: how many students were re-taught?') + '</div>' +
+        h += '<div class="q"><span class="stepno">' + (n++) + '</span>🩹 ' + L('उपचारात्मक: कितने छात्रों को दोबारा पढ़ाया?', 'Remedial: how many students were re-taught?') + ' ' + qh('remedial') + '</div>' +
           '<div class="stp-row"><span class="lbl">' + L('छात्र', 'Students') + ' <span class="tiny muted">(1–' + (f.presB + f.presG) + ')</span></span>' + stepper('sRemN', f.remN || 0, 0, Math.max(1, f.presB + f.presG)) + '</div>';
       } else f.remN = 0;
     }
-    h += '<details style="margin-top:12px"' + (f.remarks ? ' open' : '') + '><summary class="small">＋ ' + L('टिप्पणी (वैकल्पिक)', 'Remarks (optional)') + '</summary><textarea id="sRem" maxlength="200">' + esc(f.remarks) + '</textarea></details>' +
+    h += '<details style="margin-top:12px"' + (f.remarks ? ' open' : '') + '><summary class="small">＋ ' + L('टिप्पणी (वैकल्पिक)', 'Remarks (optional)') + ' ' + qh('remarks') + '</summary><textarea id="sRem" maxlength="200">' + esc(f.remarks) + '</textarea></details>' +
       '<div class="submit-bar two"><button class="btn ghost" id="sCancel">✕ ' + L('रद्द करें', 'Cancel') + '</button><button class="btn teal" id="sSubmit">✓ ' + L('जमा करें', 'Submit') + '</button></div></div>';
-    render(h);
+    var sy = window.scrollY; render(h); if (f.drawn) window.scrollTo(0, sy); f.drawn = true;
     bind(sec);
     bindFormHead(function () { return f.dirty; });
   }
@@ -756,8 +760,7 @@ function viewSession() {
         };
       });
       $$('[data-ct]').forEach(function (g) { $$('button', g).forEach(function (b) { b.onclick = function () { collect(); f.cards[+g.dataset.ct].t = b.dataset.v; draw(); }; }); });
-      $$('[data-tick]').forEach(function (b) { b.onclick = function () { f.dirty = true; var v = b.dataset.tick, i = f.ticks.indexOf(v); if (i >= 0) f.ticks.splice(i, 1); else f.ticks.push(v); b.classList.toggle('on', i < 0); }; });
-      $$('[data-done]').forEach(function (b) { b.onclick = function () { collect(); var id = b.dataset.done; if (f.done[id]) delete f.done[id]; else f.done[id] = true; draw(); }; });
+      $$('[data-tick]').forEach(function (b) { b.onclick = function () { f.dirty = true; setTimeout(function () { collect(); draw(); }, 0); var v = b.dataset.tick, i = f.ticks.indexOf(v); if (i >= 0) f.ticks.splice(i, 1); else f.ticks.push(v); b.classList.toggle('on', i < 0); }; });
     }
     $('#sCancel').onclick = function () { leaveForm(function () { return f.dirty; }); };
     $('#sSubmit').onclick = function () { collect(); var s = findSec(f.secId); if (f.held) deriveSession(f, s); validateSession(f, s); };
@@ -769,7 +772,7 @@ function viewSession() {
 function validateSession(f, sec) {
   var e = [], w = [], minD = addDays(today(), -RULES.backdate_days);
   f.enB = num(sec.enB); f.enG = num(sec.enG); f.enrolled = f.enB + f.enG; f.present = f.held ? num(f.presB) + num(f.presG) : 0;
-  if (!f.date || f.date > today() || f.date < minD) e.push(L('तारीख आज या पिछले ' + RULES.backdate_days + ' दिनों की ही हो सकती है (V1)', 'Date must be today or within the last ' + RULES.backdate_days + ' days (V1)'));
+  if (!f.date || f.date > today() || f.date < minD) e.push((RULES.backdate_days === 1 ? L('तारीख आज या कल की ही हो सकती है (V1)', 'Date must be today or yesterday (V1)') : L('तारीख आज या पिछले ' + RULES.backdate_days + ' दिनों की ही हो सकती है (V1)', 'Date must be today or within the last ' + RULES.backdate_days + ' days (V1)')));
   if (entryFor(sec, f.date)) e.push(L('इस कक्षा की इस तारीख की एंट्री पहले से है (V4) – बदलनी हो तो "मेरी एंट्री" में पुरानी Void करें', 'An entry for this class and date already exists (V4) – void the old one in "My entries" to change it'));
   if (f.held && f.date === today() && !checkinToday()) e.push(L('पहले आज का Check-in (सेल्फ़ी + लोकेशन) करें', 'First do today\'s check-in (selfie + location)'));
   if (!f.held) {
@@ -794,10 +797,10 @@ function validateSession(f, sec) {
     var after = loTable(sec, f.id, Object.assign({}, f, { status: 'submitted' }));
     f.los.forEach(function (id) {
       var x = after.map[id], sp = f.split[id] || {}; if (!x || sp.th + sp.pr <= 0) return;
-      if (f.done[id] && x.whyCodes) w.push('W1 ' + loShort(x.lo) + ': ' + L('पूरा चुना, पर सत्यापन अधूरा रहेगा – ', 'marked complete, but verification stays incomplete – ') + x.why.join('; '));
+      if (f.done[id] && x.whyCodes) w.push('W1 ' + loShort(x.lo) + ': ' + L('अपने-आप पूरा, पर सत्यापन अधूरा – ', 'completed automatically, but verification incomplete – ') + x.why.join('; '));
       var earlier = after.order.filter(function (oid) { var y = after.map[oid]; return y.lo.p === x.lo.p && y.lo.u < x.lo.u && y.n === 0; });
       if (earlier.length && tab.map[id].n === 0) w.push('W2 ' + loShort(x.lo) + ': ' + L('पिछली इकाई अभी शुरू नहीं हुई', 'earlier unit not started'));
-      if (x.full) w.push('W5 ' + loShort(x.lo) + ': ' + L('तय घंटे पूरे (' + r1(x.A) + '/' + x.plan.ph + ' घं.) – पूरा हुआ हो तो "यह LO पूरा हुआ ✓" दबाएँ', 'planned hours done (' + r1(x.A) + '/' + x.plan.ph + ' h) – press "This LO is complete" if it is'));
+      if (x.full) w.push('W5 ' + loShort(x.lo) + ': ' + L('तय घंटे पूरे (' + r1(x.A) + '/' + x.plan.ph + ' घं.) पर कुछ टॉपिक/गतिविधियाँ टिक नहीं – पढ़ा दी हों तो अगले सत्र में टिक करें', 'planned hours done (' + r1(x.A) + '/' + x.plan.ph + ' h) but some topics/activities are not ticked – tick them in the next session if taught'));
       if (x.plan.needPr && !(sp.pr > 0) && x.theoryStreak >= RULES.w4_theory_streak) w.push('W4 ' + loShort(x.lo) + ': ' + L('प्रैक्टिकल भाग बाकी (' + RULES.w4_theory_streak + ' सत्र सिर्फ़ थ्योरी)', 'practical part pending (' + RULES.w4_theory_streak + ' theory-only sessions)'));
     });
     if (f.enrolled && f.present < RULES.attendance_warn_pct / 100 * f.enrolled) w.push('W3 ' + L('आज उपस्थिति ' + RULES.attendance_warn_pct + '% से कम', 'Attendance below ' + RULES.attendance_warn_pct + '% today'));
@@ -806,12 +809,12 @@ function validateSession(f, sec) {
   if (f.late) w.push('W7 ' + L('देर से एंट्री के रूप में दर्ज होगी', 'Will be recorded as a late entry'));
   if (e.length) return alertBox(L('कृपया सुधारें', 'Please fix'), '<div class="alert err">' + e.map(esc).join('<br>') + '</div>');
   var m = num(f.mpp), sum = '<div class="small" style="background:var(--pearl);border-radius:8px;padding:8px;margin-bottom:8px"><b>' + esc(secLabel(sec)) + '</b> · ' + wday(f.date) + ' ' + fmtDate(f.date) + '<br>' +
-    (f.held ? f.periods + L(' पीरियड × ', ' period(s) × ') + m + L(' मि.', ' min') + ' = ' + f.hours + L(' घं.', ' h') + '<br>' + f.los.map(function (id) { var sp = f.split[id], lo = after.map[id].lo; return esc(loShort(lo)) + ': ' + (sp.th ? L('थ्योरी ', 'theory ') + Math.round(sp.th * m) + L(' मि. ', ' min ') : '') + (sp.pr ? L('प्रैक्टिकल ', 'practical ') + Math.round(sp.pr * m) + L(' मि. ', ' min ') : '') + (sp.rev ? L('उपचारात्मक ', 'remedial ') + Math.round(sp.rev * m) + L(' मि.', ' min') + (f.remN ? ' (' + f.remN + L(' छात्र', ' students') + ')' : '') : '') + (f.done[id] ? ' · <b>' + L('पूरा ✓', 'complete ✓') + '</b>' : ''); }).join('<br>') + '<br>' + L('उपस्थित: बालक ', 'Present: boys ') + f.presB + L(', बालिका ', ', girls ') + f.presG + ' (' + f.present + '/' + f.enrolled + ')'
+    (f.held ? f.periods + L(' पीरियड × ', ' period(s) × ') + m + L(' मि.', ' min') + ' = ' + f.hours + L(' घं.', ' h') + '<br>' + f.los.map(function (id) { var sp = f.split[id], lo = after.map[id].lo; return esc(loShort(lo)) + ': ' + (sp.th ? L('थ्योरी ', 'theory ') + Math.round(sp.th * m) + L(' मि. ', ' min ') : '') + (sp.pr ? L('प्रैक्टिकल ', 'practical ') + Math.round(sp.pr * m) + L(' मि. ', ' min ') : '') + (sp.rev ? L('उपचारात्मक ', 'remedial ') + Math.round(sp.rev * m) + L(' मि.', ' min') + (f.remN ? ' (' + f.remN + L(' छात्र', ' students') + ')' : '') : '') + (f.done[id] ? ' · <b>🎉 ' + L('LO पूरा', 'LO complete') + '</b>' : ''); }).join('<br>') + '<br>' + L('उपस्थित: बालक ', 'Present: boys ') + f.presB + L(', बालिका ', ', girls ') + f.presG + ' (' + f.present + '/' + f.enrolled + ')'
       : L('नहीं हुई – ', 'Not held – ') + esc(f.reason === 'Other' ? f.reasonOther : LL(NOT_HELD.filter(function (r) { return r[0] === f.reason; })[0][1]))) + '</div>';
   var w2 = w.filter(function (x, i) { return w.indexOf(x) === i; });
   confirmBox(L('जमा करें?', 'Submit?'), sum + (w2.length ? '<div class="alert">' + w2.map(esc).join('<br>') + '</div>' : '') + '<p class="tiny muted">' + L('जमा करने के बाद बदल नहीं सकते; गलती हो तो Void करके दोबारा भरें।', 'After submit it cannot be edited; if wrong, void it and fill again.') + '</p>', L('हाँ, जमा करें', 'Yes, submit'), 'teal').then(function (ok) {
     if (!ok) return;
-    Object.assign(f, { udise: S.profile.udise, jr: sec.jr, jrName: sec.jrName, cls: sec.cls, sec: sec.sec, warnings: w2, status: 'submitted', sync: 'pending', created: new Date().toISOString(), submittedAt: Date.now(), appVer: CFG.APP_VERSION, devId: deviceId() });
+    Object.assign(f, { udise: S.profile.udise, jr: sec.jr, jrName: sec.jrName, cls: sec.cls, warnings: w2, status: 'submitted', sync: 'pending', created: new Date().toISOString(), submittedAt: Date.now(), appVer: CFG.APP_VERSION, devId: deviceId() });
     saveForm(f).then(function () { return enqueue({ kind: 'record', ref: { store: 'forms', id: f.id } }); }).then(function () {
       toast(L('जमा हुआ ✓', 'Submitted ✓'));
       var next = mySections().filter(function (s) { return !entryFor(s, f.date); })[0];
@@ -865,11 +868,11 @@ function pickLo(tab, current) {
 function viewEntries() {
   if (!isSetupDone()) return route('#setup');
   var list = S.forms.filter(function (f) { return f.type === 'session' && f.status !== 'draft'; }).sort(function (a, b) { return a.date < b.date ? 1 : a.date > b.date ? -1 : (b.submittedAt || 0) - (a.submittedAt || 0); });
-  var h = '<h1>' + L('मेरी एंट्री', 'My entries') + '</h1>';
+  var h = '<h1>' + L('मेरी एंट्री', 'My entries') + ' ' + qh('entries') + '</h1>';
   if (!list.length) h += '<div class="card"><p class="muted">' + L('अभी कोई एंट्री नहीं।', 'No entries yet.') + '</p></div>';
   else h += '<div class="card">' + list.slice(0, 120).map(function (f) {
     var sec = findSec(f.secId);
-    return '<div class="ent' + (f.status === 'void' ? ' void' : '') + '" data-id="' + f.id + '"><div class="d">' + fmtDate(f.date).slice(0, 5) + '<small>' + wday(f.date) + '</small></div><div class="grow"><b class="small">' + esc(sec ? L('कक्षा ', 'Class ') + sec.cls + '-' + sec.sec + ' · ' + sec.jrName : f.jrName) + '</b>' +
+    return '<div class="ent' + (f.status === 'void' ? ' void' : '') + '" data-id="' + f.id + '"><div class="d">' + fmtDate(f.date).slice(0, 5) + '<small>' + wday(f.date) + '</small></div><div class="grow"><b class="small">' + esc(sec ? secLabel(sec) : f.jrName) + '</b>' +
       '<div class="tiny muted">' + (f.held ? f.periods + L(' पीरियड · ', ' period(s) · ') + f.hours + L(' घं. · ', ' h · ') + (f.los || []).length + ' LO · ' + f.present + L(' उपस्थित', ' present') : L('नहीं हुई', 'Not held')) + '</div></div>' +
       '<span class="badge ' + (f.status === 'void' ? 'void' : f.sync === 'synced' ? 'synced' : 'pending') + '">' + (f.status === 'void' ? 'Void' : f.sync === 'synced' ? 'Synced' : L('बाकी', 'Pending')) + '</span></div>';
   }).join('') + '</div>';
@@ -888,7 +891,7 @@ function entryDetail(id) {
       : '<p class="small">' + L('नहीं हुई – ', 'Not held – ') + esc(f.reason === 'Other' ? f.reasonOther : LL((NOT_HELD.filter(function (r) { return r[0] === f.reason; })[0] || ['', f.reason + '|' + f.reason])[1])) + '</p>') +
     (f.remarks ? '<p class="small">' + L('टिप्पणी: ', 'Remarks: ') + esc(f.remarks) + '</p>' : '') +
     ((f.warnings || []).length ? '<div class="alert small">' + f.warnings.map(esc).join('<br>') + '</div>' : '') +
-    '<div class="share-row"><button class="btn ghost sm" id="eWa">💬 WhatsApp</button><button class="btn ghost sm" id="ePdf">📄 PDF ' + L('सहेजें', 'save') + '</button></div>' +
+    '<div class="share-row"><button class="btn ghost sm" id="eWa">💬 WhatsApp</button><button class="btn ghost sm" id="ePdf">📄 PDF ' + L('डाउनलोड', 'download') + '</button></div>' +
     '<div class="btns"><button class="btn ghost" id="eX">' + L('बंद करें', 'Close') + '</button>' + (f.status !== 'void' ? '<button class="btn red" id="eVoid">Void</button>' : '') + '</div>', function (b) {
     $('#eX', b).onclick = closeModal;
     $('#eWa', b).onclick = function () { shareWA(entryText(f)); };

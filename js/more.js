@@ -16,12 +16,12 @@ function loById(sec, id) { var c = S.cur[sec.jr]; return c && c.los.filter(funct
 /* ================= PROGRESS TAB ================= */
 function viewProgress() {
   if (!isSetupDone()) return route('#setup');
-  var t = today(), m0 = t.slice(0, 8) + '01', cm = vctCheckinStats(S.checkins, m0 < setupDate() ? setupDate() : m0, t), call = vctCheckinStats(S.checkins, setupDate(), t);
+  var t = today(), m0 = t.slice(0, 8) + '01', cm = vctCheckinStats(S.checkins, m0 < setupDate() ? setupDate() : m0, t, RULES), call = vctCheckinStats(S.checkins, setupDate(), t, RULES);
   var h = '<h1>' + L('पाठ्यक्रम प्रगति', 'Course progress') + '</h1>' +
-    '<div class="card"><div class="row between"><b>📍 ' + L('Check-in अनुपालन', 'Check-in compliance') + '</b><span class="small muted">' + L('सोम–शनि', 'Mon–Sat') + '</span></div>' +
+    '<div class="card"><div class="row between"><b>📍 ' + L('Check-in अनुपालन', 'Check-in compliance') + '</b><span class="small muted">' + L('Admin कैलेंडर', 'Admin calendar') + ' ' + qh('compliance') + '</span></div>' +
     '<div class="pp-kpis"><div class="pp-kpi"><b>' + cm.days + ' / ' + cm.work + '</b><span>' + L('इस माह के कार्य-दिवस', 'Working days this month') + ' (' + cm.pct + '%)</span></div>' +
     '<div class="pp-kpi"><b>' + call.streak + '</b><span>' + L('लगातार दिन (स्ट्रीक)', 'Day streak') + '</span></div></div>' + bar(cm.pct) +
-    '<div class="share-row"><button class="btn ghost sm" id="pMonth">🗓 ' + L('मासिक रिपोर्ट', 'Monthly report') + '</button></div></div>';
+    '<div class="share-row"><button class="btn ghost sm" id="pMonth">🗓 ' + L('मासिक रिपोर्ट', 'Monthly report') + '</button>' + qh('monthly') + '</div></div>';
   mySections().forEach(function (s) {
     var x = secStats(s); if (!x) { h += '<div class="card"><b>' + esc(secLabel(s)) + '</b><p class="small muted">' + L('पाठ्यक्रम लोड नहीं हुआ – इंटरनेट के साथ ऐप खोलें।', 'Curriculum not loaded – open the app with internet.') + '</p></div>'; return; }
     h += progressCard(s, x);
@@ -33,15 +33,15 @@ function viewProgress() {
 function progressCard(s, x) {
   var c = x.cnt, rs = Object.keys(x.reasons);
   var h = '<div class="card"><div class="row between"><b>' + esc(secLabel(s)) + '</b><b style="font-size:1.25rem">' + x.cov + '%</b></div>' + bar(x.cov) +
-    '<div style="margin-top:6px">' + stPill(x.status, x.pace) + (x.term.own ? ' <span class="tiny muted">' + L('कक्षा की अपनी सत्र तिथियाँ', 'own term dates') + '</span>' : '') + '</div>' +
+    '<div style="margin-top:6px">' + stPill(x.status, x.pace) + qh('pace') + ' ' + qh('coverage') + (x.term.own ? ' <span class="tiny muted">' + L('कक्षा की अपनी सत्र तिथियाँ', 'own term dates') + '</span>' : '') + '</div>' +
     '<div class="pp-kpis">' +
-    '<div class="pp-kpi"><b>' + (x.eta ? fmtDate(x.eta) : '—') + '</b><span>' + L('इसी रफ़्तार से पूरा होगा', 'Projected finish') + (x.eta ? '' : ' · ' + L('5 सत्र के बाद अनुमान', 'shown after 5 sessions')) + (x.eta ? (x.etaLate ? ' · <b style="color:var(--red);display:inline;font-size:.72rem">' + L('सत्र-अंत ', 'term end ') + fmtDate(x.term.end) + L(' के बाद', ' – late') + '</b>' : ' · ' + L('सत्र-अंत से पहले ✓', 'before term end ✓')) : '') + '</span></div>' +
-    '<div class="pp-kpi"><b>' + x.weekDone + ' / ' + x.weekPlan + L(' घं.', ' h') + '</b><span>' + L('इस सप्ताह पढ़ाया / तय', 'This week taught / planned') + (x.weekDone < x.weekPlan * 0.6 && new Date().getDay() >= 5 ? ' ⚠' : '') + '</span></div>' +
-    '<div class="pp-kpi"><b>' + x.thU + '/' + x.thP + ' · ' + x.prU + '/' + x.prP + '</b><span>' + L('थ्योरी · प्रैक्टिकल घं.', 'Theory · practical h') + '</span></div>' +
-    '<div class="pp-kpi"><b>' + (x.prShare === null ? '—' : x.prShare + '%') + '</b><span>' + L('प्रैक्टिकल हिस्सा (पाठ्यक्रम ', 'Practical share (curriculum ') + x.prSharePlan + '%)' + (x.prLag ? ' <b style="color:var(--red);display:inline;font-size:.72rem">⚠ ' + L('कम', 'low') + '</b>' : '') + '</span></div>' +
+    '<div class="pp-kpi"><b>' + (x.eta ? fmtDate(x.eta) : '—') + '</b><span>' + L('इसी रफ़्तार से पूरा होगा', 'Projected finish') + ' ' + qh('eta') + (x.eta ? '' : ' · ' + L('5 सत्र के बाद अनुमान', 'shown after 5 sessions')) + (x.eta ? (x.etaLate ? ' · <b style="color:var(--red);display:inline;font-size:.72rem">' + L('सत्र-अंत ', 'term end ') + fmtDate(x.term.end) + L(' के बाद', ' – late') + '</b>' : ' · ' + L('सत्र-अंत से पहले ✓', 'before term end ✓')) : '') + '</span></div>' +
+    '<div class="pp-kpi"><b>' + x.weekDone + ' / ' + x.weekPlan + L(' घं.', ' h') + '</b><span>' + L('इस सप्ताह पढ़ाया / तय', 'This week taught / planned') + ' ' + qh('week') + (x.weekDone < x.weekPlan * 0.6 && new Date().getDay() >= 5 ? ' ⚠' : '') + '</span></div>' +
+    '<div class="pp-kpi"><b>' + x.thU + '/' + x.thP + ' · ' + x.prU + '/' + x.prP + '</b><span>' + L('थ्योरी · प्रैक्टिकल घं.', 'Theory · practical h') + ' ' + qh('thpr') + '</span></div>' +
+    '<div class="pp-kpi"><b>' + (x.prShare === null ? '—' : x.prShare + '%') + '</b><span>' + L('प्रैक्टिकल हिस्सा (पाठ्यक्रम ', 'Practical share (curriculum ') + x.prSharePlan + '%)' + qh('prshare') + (x.prLag ? ' <b style="color:var(--red);display:inline;font-size:.72rem">⚠ ' + L('कम', 'low') + '</b>' : '') + '</span></div>' +
     '</div>' +
     // attendance + remedial
-    '<details style="margin-top:10px" open><summary class="small"><b>👥 ' + L('छात्र उपस्थिति व उपचारात्मक', 'Attendance & remedial') + '</b></summary>' +
+    '<details style="margin-top:10px" open><summary class="small"><b>👥 ' + L('छात्र उपस्थिति व उपचारात्मक', 'Attendance & remedial') + ' ' + qh('attendance') + '</b></summary>' +
     '<div class="pp-kpis"><div class="pp-kpi"><b>' + (x.att === null ? '—' : x.att + '%') + '</b><span>' + L('औसत उपस्थिति', 'Average attendance') + ' (' + x.held + L(' सत्र', ' sessions') + ')</span></div>' +
     '<div class="pp-kpi"><b>' + x.lowDays + '</b><span>' + L('दिन जब उपस्थिति ', 'Days attendance < ') + RULES.attendance_warn_pct + '%' + L(' से कम', '') + '</span></div>' +
     '<div class="pp-kpi"><b>' + x.remSessions + '</b><span>' + L('उपचारात्मक सत्र', 'Remedial sessions') + '</span></div>' +
@@ -49,14 +49,14 @@ function progressCard(s, x) {
     (x.last10.length ? '<p class="tiny muted" style="margin:8px 0 0">' + L('पिछले ' + x.last10.length + ' सत्रों की उपस्थिति %', 'Attendance % – last ' + x.last10.length + ' sessions') + '</p><div class="mini-bars">' + x.last10.map(function (a) { return '<i class="' + (a.a < RULES.attendance_warn_pct ? 'low' : '') + '" style="height:' + Math.max(4, a.a) + '%" title="' + fmtDate(a.d) + ': ' + a.a + '%"></i>'; }).join('') + '</div>' : '') +
     '</details>' +
     // not held
-    '<details style="margin-top:6px"><summary class="small"><b>🚫 ' + L('सत्र नहीं हुए: ', 'Not held: ') + x.notHeld + '</b></summary>' +
+    '<details style="margin-top:6px"><summary class="small"><b>🚫 ' + L('सत्र नहीं हुए: ', 'Not held: ') + x.notHeld + '</b> ' + qh('notheld') + '</summary>' +
     (rs.length ? rs.sort(function (a, b) { return x.reasons[b] - x.reasons[a]; }).map(function (k) { return '<div class="row between small" style="padding:3px 0"><span>' + esc(reasonLabel(k)) + '</span><b>' + x.reasons[k] + '</b></div>'; }).join('') : '<p class="tiny muted">' + L('कोई नहीं', 'None') + '</p>') + '</details>' +
     // pending verification
-    '<details style="margin-top:6px"' + (x.pending.length ? ' open' : '') + '><summary class="small"><b>◉ ' + L('सत्यापन बाकी LO: ', 'LOs pending verification: ') + x.pending.length + '</b>' + (x.full.length ? ' · <span style="color:var(--red)">⏱ ' + x.full.length + L(' LO के घंटे पूरे, "पूरा" नहीं चुना', ' LOs at full hours, not marked complete') + '</span>' : '') + '</summary>' +
-    (x.pending.length ? x.pending.map(function (p) { var lo = loById(s, p.id); return '<div class="lo-line"><b>' + esc(lo ? loShort(lo) : p.id) + '</b> ' + esc(lo ? loText(lo) : '') + '<div class="tiny" style="color:var(--red)">' + L('कमी: ', 'Missing: ') + esc(whyLabels(p.why).join('; ')) + '</div><div class="tiny muted">💡 ' + L('इस LO पर अगला सत्र भरें और बाकी टॉपिक टिक करें / प्रैक्टिकल पीरियड जोड़ें।', 'Log the next session on this LO and tick the remaining topics / add practical periods.') + '</div></div>'; }).join('') : '<p class="tiny muted">' + L('कोई नहीं ✓', 'None ✓') + '</p>') +
+    '<details style="margin-top:6px"' + (x.pending.length ? ' open' : '') + '><summary class="small"><b>◉ ' + L('सत्यापन बाकी LO: ', 'LOs pending verification: ') + x.pending.length + '</b> ' + qh('pending') + '' + (x.full.length ? ' · <span style="color:var(--red)">⏱ ' + x.full.length + L(' LO के घंटे पूरे, पर टॉपिक बाकी', ' LOs at full hours, topics still un-ticked') + '</span>' : '') + '</summary>' +
+    (x.pending.length ? x.pending.map(function (p) { var lo = loById(s, p.id); return '<div class="lo-line"><b>' + esc(lo ? loShort(lo) : p.id) + '</b> ' + esc(lo ? loText(lo) : '') + '<div class="tiny" style="color:var(--red)">' + L('कमी: ', 'Missing: ') + esc(whyLabels(p.why).join('; ')) + '</div><div class="tiny muted">💡 ' + L('इस LO पर प्रैक्टिकल पीरियड जोड़ें या बाकी घंटे पूरे करें – शर्त पूरी होते ही यह अपने-आप सत्यापित होगा।', 'Add practical periods or the remaining hours on this LO – it verifies by itself once the condition is met.') + '</div></div>'; }).join('') : '<p class="tiny muted">' + L('कोई नहीं ✓', 'None ✓') + '</p>') +
     (x.full.length ? '<p class="tiny" style="margin-top:6px">⏱ ' + x.full.map(function (id) { var lo = loById(s, id); return esc(lo ? loShort(lo) : id); }).join(', ') + '</p>' : '') + '</details>' +
     // units → LOs
-    '<details style="margin-top:6px"><summary class="small"><b>📚 ' + L('इकाई-वार प्रगति', 'Unit-wise progress') + '</b> <span class="tiny muted">LO: ✓' + c.v + ' ◉' + c.c + ' ◑' + c.g + ' ◔' + c.s + ' ○' + c.n + '</span></summary>' +
+    '<details style="margin-top:6px"><summary class="small"><b>📚 ' + L('इकाई-वार प्रगति', 'Unit-wise progress') + ' ' + qh('units') + '</b> <span class="tiny muted">LO: ✓' + c.v + ' ◉' + c.c + ' ◑' + c.g + ' ◔' + c.s + ' ○' + c.n + '</span></summary>' +
     x.units.map(function (u) {
       return '<details class="unit unit-d"><summary><div class="row between small"><span><span class="chev">▸</span>Part ' + u.part + ' · ' + L('इकाई ', 'Unit ') + u.u + ': ' + esc(u.name) + '</span><b>' + u.pct + '%</b></div>' + bar(u.pct, u.status === 'v' ? '' : 'gold') +
         '<div class="tiny muted">' + u.ids.map(function (id) { return LO_ST_ICON[ST_NAME[x.eng.map[id].st]]; }).join(' ') + (u.thPct !== null ? ' · ' + L('थ्योरी ', 'theory ') + u.thPct + '%' : '') + (u.prPct !== null ? ' · ' + L('प्रैक्टिकल ', 'practical ') + u.prPct + '%' : '') + '</div></summary>' +
@@ -68,7 +68,7 @@ function progressCard(s, x) {
             (y.why && y.claimed ? '<div class="tiny" style="color:var(--red)">' + esc(whyLabels(y.why).join('; ')) + '</div>' : '') + '</div>';
         }).join('') + '</details>';
     }).join('') + '</details>' +
-    '<div class="share-row"><button class="btn ghost sm" data-pshare="wa|' + s.id + '">💬 WhatsApp</button><button class="btn ghost sm" data-pshare="pdf|' + s.id + '">📄 PDF ' + L('सहेजें', 'save') + '</button><button class="btn ghost sm" data-pshare="csv|' + s.id + '">⬇ Excel (CSV)</button></div></div>';
+    '<div class="share-row"><button class="btn ghost sm" data-pshare="wa|' + s.id + '">💬 WhatsApp</button><button class="btn ghost sm" data-pshare="pdf|' + s.id + '">📄 PDF ' + L('डाउनलोड', 'download') + '</button><button class="btn ghost sm" data-pshare="csv|' + s.id + '">⬇ Excel (CSV)</button></div></div>';
   return h;
 }
 
@@ -81,7 +81,7 @@ function entryLines(f) {
   if (!f.held) { out.push(L('सत्र नहीं हुआ – ', 'Not held – ') + (f.reason === 'Other' ? f.reasonOther : reasonLabel(f.reason))); return out; }
   var mm = cardMinutes(f);
   out.push(f.periods + L(' पीरियड × ', ' period(s) × ') + f.mpp + L(' मि. = ', ' min = ') + f.hours + L(' घंटे', ' h') + ' (' + L('थ्योरी ', 'theory ') + mm.th + L(' मि., प्रैक्टिकल ', ' min, practical ') + mm.pr + L(' मि.', ' min') + (mm.rev ? L(', उपचारात्मक ', ', remedial ') + mm.rev + L(' मि.', ' min') : '') + ')');
-  (f.los || []).forEach(function (id) { var lo = sec && loById(sec, id); out.push('• ' + (lo ? loShort(lo) + ' ' + loText(lo) : id) + ((f.done || {})[id] ? ' ✓ ' + L('पूरा', 'complete') : '')); });
+  (f.los || []).forEach(function (id) { var lo = sec && loById(sec, id); out.push('• ' + (lo ? loShort(lo) + ' ' + loText(lo) : id) + ((f.done || {})[id] ? ' 🎉 ' + L('LO पूरा', 'LO complete') : '')); });
   out.push(L('उपस्थित: ', 'Present: ') + f.present + '/' + f.enrolled + ' (' + L('बालक ', 'boys ') + f.presB + L(', बालिका ', ', girls ') + f.presG + ')' + (f.remN ? ' · 🩹 ' + L('उपचारात्मक छात्र ', 'remedial students ') + f.remN : ''));
   if (f.remarks) out.push(L('टिप्पणी: ', 'Remarks: ') + f.remarks);
   return out;
@@ -110,11 +110,11 @@ function classReportText(s) {
 function classReportCsv(s) {
   var x = secStats(s); if (!x) return;
   var rows = [['Class', 'Job role', 'Part', 'Unit', 'Unit name', 'LO', 'Learning outcome', 'Status', 'Progress %', 'Hours', 'Planned hours', 'Theory h', 'Planned theory', 'Practical h', 'Planned practical', 'Sessions', 'Last date', 'Verification missing']];
-  x.units.forEach(function (u) { u.ids.forEach(function (id) { var y = x.eng.map[id]; rows.push([s.cls + '-' + s.sec, s.jrName, u.part, u.u, u.name, loShort(y.lo), y.lo.s, stateLabel(ST_NAME[y.st]), y.pct, r1(y.A), y.plan.ph, r1(y.thA), y.plan.th, r1(y.prA), y.plan.pr, y.n, y.lastDate || '', y.claimed && y.why ? whyLabels(y.why).join('; ') : '']); }); });
+  x.units.forEach(function (u) { u.ids.forEach(function (id) { var y = x.eng.map[id]; rows.push([s.cls, s.jrName, u.part, u.u, u.name, loShort(y.lo), y.lo.s, stateLabel(ST_NAME[y.st]), y.pct, r1(y.A), y.plan.ph, r1(y.thA), y.plan.th, r1(y.prA), y.plan.pr, y.n, y.lastDate || '', y.claimed && y.why ? whyLabels(y.why).join('; ') : '']); }); });
   var csv = '﻿' + rows.map(function (r) { return r.map(function (v) { v = String(v === undefined || v === null ? '' : v); return /[",\n]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v; }).join(','); }).join('\r\n');
-  saveBlob(new Blob([csv], { type: 'text/csv;charset=utf-8' }), 'VE_Progress_' + s.cls + s.sec + '_' + s.jr + '_' + today() + '.csv');
+  saveBlob(new Blob([csv], { type: 'text/csv;charset=utf-8' }), 'VE_Progress_C' + s.cls + '_' + s.jr + '_' + today() + '.csv');
 }
-function saveBlob(blob, name) { var a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; document.body.appendChild(a); a.click(); setTimeout(function () { URL.revokeObjectURL(a.href); a.remove(); }, 2000); toast(L('फ़ाइल सहेजी गई: ', 'File saved: ') + name, 3500); }
+function saveBlob(blob, name) { var a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; document.body.appendChild(a); a.click(); setTimeout(function () { URL.revokeObjectURL(a.href); a.remove(); }, 2000); toast(L('फ़ाइल डाउनलोड हुई: ', 'File downloaded: ') + name, 3500); }
 
 /* ----- PDF: pages are drawn on a canvas (Hindi shows correctly), then packed into a real .pdf file – works offline ----- */
 function PdfDoc(title) {
@@ -193,7 +193,7 @@ function entryPdf(f) {
   doc.h2(sec ? secLabel(sec) : f.jrName); entryLines(f).forEach(function (l) { doc.p(l); });
   if (f.status === 'void') doc.p('VOID: ' + f.voidReason, '#7E1B1E');
   if ((f.warnings || []).length) { doc.h2(L('चेतावनियाँ', 'Warnings')); f.warnings.forEach(function (w) { doc.bullet(w); }); }
-  doc.save('VE_Session_' + f.date + '_' + (sec ? sec.cls + sec.sec : '') + '.pdf');
+  doc.save('VE_Session_' + f.date + '_' + (sec ? 'C' + sec.cls : '') + '.pdf');
 }
 function dailyPdf(d) {
   var doc = PdfDoc(L('दैनिक सारांश', 'Daily summary')), ci = S.checkins.filter(function (c) { return c.date === d; })[0];
@@ -218,11 +218,11 @@ function classReportPdf(s) {
     doc.p('Part ' + u.part + ' · ' + L('इकाई ', 'Unit ') + u.u + ': ' + u.name + ' – ' + u.pct + '%');
     doc.table(['LO', L('स्थिति', 'Status'), L('घंटे', 'Hours'), '%'], u.ids.map(function (id) { var y = x.eng.map[id]; return [loShort(y.lo) + ' ' + loText(y.lo), stateLabel(ST_NAME[y.st]), r1(y.A) + '/' + y.plan.ph, y.pct + '%']; }), [0.55, 0.2, 0.15, 0.1]);
   });
-  doc.save('VE_Progress_' + s.cls + s.sec + '_' + s.jr + '_' + today() + '.pdf');
+  doc.save('VE_Progress_C' + s.cls + '_' + s.jr + '_' + today() + '.pdf');
 }
 function monthData(ym) {
   var t = today(), from = ym + '-01', last = vctAdd_(vctAdd_(from, 32).slice(0, 8) + '01', -1), to = last > t ? t : last;
-  var ck = vctCheckinStats(S.checkins, from < setupDate() ? setupDate() : from, to), rows = [];
+  var ck = vctCheckinStats(S.checkins, from < setupDate() ? setupDate() : from, to, RULES), rows = [];
   mySections().forEach(function (s) {
     var list = sessionsOf(s).filter(function (f) { return f.date >= from && f.date <= to; }), held = list.filter(function (f) { return f.held; });
     var th = 0, pr = 0, rv = 0, pres = 0, poss = 0, rem = 0, done = 0, rs = {};
@@ -237,7 +237,7 @@ function monthText(D) {
   var out = ['*' + L('मासिक रिपोर्ट', 'Monthly report') + ' – ' + monthName(D.ym) + '*', vtLine(), '📍 Check-in: ' + D.ck.days + '/' + D.ck.work + L(' कार्य-दिवस (', ' working days (') + D.ck.pct + '%)'];
   D.rows.forEach(function (r) {
     out.push('', '*' + secLabel(r.s) + '*', L('सत्र: ', 'Sessions: ') + r.held + L(' हुए, ', ' held, ') + r.not + L(' नहीं हुए', ' not held') + (Object.keys(r.reasons).length ? ' (' + Object.keys(r.reasons).map(function (k) { return reasonLabel(k) + ' ' + r.reasons[k]; }).join(', ') + ')' : ''),
-      L('घंटे: थ्योरी ', 'Hours: theory ') + r.th + L(', प्रैक्टिकल ', ', practical ') + r.pr + L(', उपचारात्मक ', ', remedial ') + r.rv, L('उपस्थिति: ', 'Attendance: ') + (r.att === null ? '—' : r.att + '%') + ' · ' + L('उपचारात्मक छात्र-बार: ', 'remedial student-times: ') + r.rem + ' · ' + L('LO पूरे चुने: ', 'LOs marked complete: ') + r.done);
+      L('घंटे: थ्योरी ', 'Hours: theory ') + r.th + L(', प्रैक्टिकल ', ', practical ') + r.pr + L(', उपचारात्मक ', ', remedial ') + r.rv, L('उपस्थिति: ', 'Attendance: ') + (r.att === null ? '—' : r.att + '%') + ' · ' + L('उपचारात्मक छात्र-बार: ', 'remedial student-times: ') + r.rem + ' · ' + L('LO पूरे हुए: ', 'LOs completed: ') + r.done);
   });
   return out.join('\n');
 }
@@ -246,8 +246,8 @@ function monthPdf(D) {
   pdfHeader(doc, L('मासिक रिपोर्ट – ', 'Monthly report – ') + monthName(D.ym));
   doc.p('📍 Check-in: ' + D.ck.days + ' / ' + D.ck.work + L(' कार्य-दिवस (', ' working days (') + D.ck.pct + '%)');
   doc.table([L('कक्षा', 'Class'), L('सत्र हुए', 'Held'), L('नहीं', 'Not'), L('थ्यो. घं.', 'Th h'), L('प्रै. घं.', 'Pr h'), L('उप. घं.', 'Rem h'), L('उपस्थिति', 'Att.'), L('उप. छात्र', 'Rem st.'), L('LO पूरे', 'LO done')],
-    D.rows.map(function (r) { return [r.s.cls + '-' + r.s.sec + ' ' + r.s.jrName, r.held, r.not, r.th, r.pr, r.rv, r.att === null ? '—' : r.att + '%', r.rem, r.done]; }), [0.28, 0.08, 0.07, 0.09, 0.09, 0.09, 0.1, 0.1, 0.1]);
-  D.rows.forEach(function (r) { var k = Object.keys(r.reasons); if (k.length) doc.small(r.s.cls + '-' + r.s.sec + ' ' + L('सत्र न होने के कारण: ', 'not-held reasons: ') + k.map(function (c) { return reasonLabel(c) + ' ' + r.reasons[c]; }).join(', ')); });
+    D.rows.map(function (r) { return [L('कक्षा ', 'Class ') + r.s.cls + ' ' + r.s.jrName, r.held, r.not, r.th, r.pr, r.rv, r.att === null ? '—' : r.att + '%', r.rem, r.done]; }), [0.28, 0.08, 0.07, 0.09, 0.09, 0.09, 0.1, 0.1, 0.1]);
+  D.rows.forEach(function (r) { var k = Object.keys(r.reasons); if (k.length) doc.small(L('कक्षा ', 'Class ') + r.s.cls + ' ' + r.s.jrName + ' – ' + L('सत्र न होने के कारण: ', 'not-held reasons: ') + k.map(function (c) { return reasonLabel(c) + ' ' + r.reasons[c]; }).join(', ')); });
   doc.save('VE_Monthly_' + D.ym + '.pdf');
 }
 function monthlyReportModal() {
@@ -255,7 +255,7 @@ function monthlyReportModal() {
   for (var i = 1; i < 3; i++) { d.setMonth(d.getMonth() - 1); months.push(isoDate(d).slice(0, 7)); }
   var cur = months[0];
   modal('<h2>🗓 ' + L('मासिक रिपोर्ट', 'Monthly report') + '</h2>' + chipRow('mon', months.map(function (m) { return [m, monthName(m)]; }), cur) + '<div id="monBox"></div>' +
-    '<div class="share-row"><button class="btn ghost" id="mWa">💬 WhatsApp</button><button class="btn ghost" id="mPdf">📄 PDF ' + L('सहेजें', 'save') + '</button></div><div class="btns"><button class="btn" id="mX">' + L('बंद करें', 'Close') + '</button></div>', function (b) {
+    '<div class="share-row"><button class="btn ghost" id="mWa">💬 WhatsApp</button><button class="btn ghost" id="mPdf">📄 PDF ' + L('डाउनलोड', 'download') + '</button></div><div class="btns"><button class="btn" id="mX">' + L('बंद करें', 'Close') + '</button></div>', function (b) {
     function draw() { var D = monthData(cur); $('#monBox', b).innerHTML = '<pre class="small" style="white-space:pre-wrap;background:var(--pearl);padding:8px;border-radius:8px;max-height:46vh;overflow:auto">' + esc(monthText(D).replace(/\*/g, '')) + '</pre>'; }
     bindChipRow(b, 'mon', function (v) { cur = v; draw(); }); draw();
     $('#mWa', b).onclick = function () { shareWA(monthText(monthData(cur))); };
@@ -265,8 +265,8 @@ function monthlyReportModal() {
 }
 function dailySummaryModal() {
   var t = today(), dates = [t, addDays(t, -1), addDays(t, -2)], cur = t;
-  modal('<h2>📋 ' + L('दैनिक सारांश', 'Daily summary') + '</h2>' + chipRow('dd', dates.map(function (d, k) { return [d, (k === 0 ? L('आज', 'Today') : k === 1 ? L('कल', 'Yesterday') : wday(d)) + ' ' + fmtDate(d).slice(0, 5)]; }), cur) + '<div id="ddBox"></div>' +
-    '<div class="share-row"><button class="btn ghost" id="dWa">💬 WhatsApp</button><button class="btn ghost" id="dPdf">📄 PDF ' + L('सहेजें', 'save') + '</button></div><div class="btns"><button class="btn" id="dX">' + L('बंद करें', 'Close') + '</button></div>', function (b) {
+  modal('<h2>📋 ' + L('दैनिक सारांश', 'Daily summary') + ' ' + qh('daily') + '</h2>' + chipRow('dd', dates.map(function (d, k) { return [d, (k === 0 ? L('आज', 'Today') : k === 1 ? L('कल', 'Yesterday') : wday(d)) + ' ' + fmtDate(d).slice(0, 5)]; }), cur) + '<div id="ddBox"></div>' +
+    '<div class="share-row"><button class="btn ghost" id="dWa">💬 WhatsApp</button><button class="btn ghost" id="dPdf">📄 PDF ' + L('डाउनलोड', 'download') + '</button></div><div class="btns"><button class="btn" id="dX">' + L('बंद करें', 'Close') + '</button></div>', function (b) {
     function draw() { $('#ddBox', b).innerHTML = '<pre class="small" style="white-space:pre-wrap;background:var(--pearl);padding:8px;border-radius:8px;max-height:46vh;overflow:auto">' + esc(dailyText(cur).replace(/\*/g, '')) + '</pre>'; }
     bindChipRow(b, 'dd', function (v) { cur = v; draw(); }); draw();
     $('#dWa', b).onclick = function () { shareWA(dailyText(cur)); };
@@ -321,7 +321,7 @@ function myTickets() {
 function catLabel(code) { var c = COMPLAINT_CATS.filter(function (x) { return x[0] === code; })[0]; return c ? LL(c[1]) : code; }
 function viewTickets() {
   var list = myTickets();
-  render(formHead(L('शिकायत / सुझाव', 'Complaint / Suggestions')) + '<p class="small muted">' + L('ऐप की समस्या, लॉगिन, पाठ्यक्रम, शिकायत या सुझाव – यहाँ लिखें। जवाब इसी पेज पर आएगा।', 'App problem, login, curriculum, complaint or suggestion – write here. The reply comes on this page.') + '</p>' +
+  render(formHead(L('शिकायत / सुझाव', 'Complaint / Suggestions')) + '<p class="small muted">' + qh('tickets') + ' ' + L('ऐप की समस्या, लॉगिन, पाठ्यक्रम, शिकायत या सुझाव – यहाँ लिखें। जवाब इसी पेज पर आएगा।', 'App problem, login, curriculum, complaint or suggestion – write here. The reply comes on this page.') + '</p>' +
     '<button class="btn teal block" id="tkNew" style="min-height:50px">＋ ' + L('नई शिकायत / सुझाव', 'New complaint / suggestion') + '</button>' +
     '<div class="card" style="margin-top:12px">' + (list.length ? list.map(function (t) {
       return '<div class="list-item" data-tk="' + esc(t.id) + '"><div class="grow"><b class="small">' + esc(t.subject || catLabel(t.cat)) + '</b><div class="tiny muted">' + esc(catLabel(t.cat)) + ' · ' + fmtDT(t.created) + ' · #' + esc(String(t.id).slice(-6)) + '</div></div><span class="st-pill st-' + esc(t.status) + '">' + esc(statusText(t.status)) + '</span></div>';
@@ -334,15 +334,16 @@ function newTicketModal() {
   var d = { cat: '', shot: null };
   modal('<h2>' + L('नई शिकायत / सुझाव', 'New complaint / suggestion') + '</h2><label>' + L('प्रकार', 'Type') + ' <span class="req">*</span></label>' + chipRow('tcat', COMPLAINT_CATS.map(function (c) { return [c[0], LL(c[1])]; }), '') +
     '<label>' + L('विषय', 'Subject') + ' <span class="req">*</span></label><input id="tkSub" maxlength="80"><label>' + L('पूरी बात लिखें', 'Details') + ' <span class="req">*</span></label><textarea id="tkTxt" maxlength="1500"></textarea>' +
-    '<input type="file" id="tkCam" accept="image/*" class="hidden"><button class="btn ghost sm" id="tkShot" style="margin-top:8px">📷 ' + L('स्क्रीनशॉट / फ़ोटो जोड़ें (वैकल्पिक)', 'Add screenshot / photo (optional)') + '</button><div id="tkPrev"></div>' +
+    '<input type="file" id="tkCam" accept="image/*" class="hidden"><button class="btn ghost sm" id="tkShot" style="margin-top:8px">📷 ' + L('स्क्रीनशॉट / फ़ोटो जोड़ें', 'Add screenshot / photo') + ' <span id="tkReq" class="req"></span></button><div id="tkPrev"></div>' +
     '<div class="btns"><button class="btn ghost" id="tkNo">✕ ' + L('रद्द करें', 'Cancel') + '</button><button class="btn teal" id="tkOk">' + L('भेजें', 'Send') + '</button></div>', function (b) {
-    bindChipRow(b, 'tcat', function (v) { d.cat = v; });
+    bindChipRow(b, 'tcat', function (v) { d.cat = v; $('#tkReq', b).textContent = v === 'Suggestion' ? L('(वैकल्पिक)', '(optional)') : '* ' + L('ज़रूरी', 'required'); });
     $('#tkShot', b).onclick = function () { $('#tkCam', b).click(); };
     $('#tkCam', b).onchange = function () { var f = this.files[0]; if (f) compressImage(f, 900, 0.6).then(function (u) { d.shot = u; $('#tkPrev', b).innerHTML = '<img class="photo-prev" src="' + u + '">'; }); };
     $('#tkNo', b).onclick = closeModal;
     $('#tkOk', b).onclick = function () {
       var sub = $('#tkSub', b).value.trim(), txt = $('#tkTxt', b).value.trim();
       if (!d.cat) return toast(L('प्रकार चुनें', 'Choose a type')); if (sub.length < 3) return toast(L('विषय लिखें', 'Write a subject')); if (txt.length < 10) return toast(L('कम से कम 10 अक्षर लिखें', 'Write at least 10 characters'));
+      if (d.cat !== 'Suggestion' && !d.shot) return toast(L('स्क्रीनशॉट या फ़ोटो जोड़ना ज़रूरी है (सुझाव को छोड़कर)', 'A screenshot or photo is required (except for a suggestion)'), 3500);
       var rec = { id: newId('TKT'), type: 'ticket', vt: S.user.uid, udise: S.profile.udise, cat: d.cat, subject: sub, text: txt, shot: d.shot, created: new Date().toISOString(), status: 'submitted', sync: 'pending', appVer: CFG.APP_VERSION };
       saveForm(rec).then(function () { return enqueue({ kind: 'record', ref: { store: 'forms', id: rec.id } }); }).then(function () { closeModal(); toast(L('भेजा गया ✓', 'Sent ✓')); viewTickets(); });
     };
@@ -370,6 +371,9 @@ function ticketModal(id) {
 
 /* ================= SETTINGS (Kaushal Pragati options except PIN and monthly survey) ================= */
 var WHATS_NEW = {
+  '2.1.0': ['सेक्शन (A/B/C) हटाया – कक्षा = जॉब रोल + कक्षा|Section (A/B/C) removed – a class = job role + grade', 'सेक्टर अब ड्रॉप-डाउन में|Sector is now a dropdown', 'कार्य-दिवस Admin तय करते हैं (हर महीने) – Check-in % उसी से|Working days set by Admin per month – check-in % uses them',
+    '"LO पूरा" बटन हटाया – सभी टॉपिक टिक + घंटे पूरे होने पर LO अपने-आप पूरा|"LO complete" button removed – an LO completes by itself when all topics are ticked and hours are met', 'सिर्फ़ आज या कल की एंट्री; तारीख के ऊपर नोट|Only today or yesterday; a note above the date',
+    'शिकायत में स्क्रीनशॉट ज़रूरी (सुझाव छोड़कर)|Screenshot required in complaints (not suggestions)', '"सहेजें" की जगह "Submit"; PDF = डाउनलोड|"Save" is now "Submit"; PDF = download', 'हर जगह "?" – क्या है, कैसे भरें, कैसे पढ़ें|"?" everywhere – what it is, how to fill, how to read'],
   '2.0.0': ['उपस्थिति में VE नामांकन (बालक, बालिका, कुल) दिखता है|VE enrolment (boys, girls, total) shown in attendance', 'पीरियड प्रकार के नीचे छोटा नोट; "दोहराना" अब "उपचारात्मक" – कितने छात्रों को पढ़ाया, यह भी भरें|Short note under each period type; "Revision" is now "Remedial" with a student count',
     'हर फ़ॉर्म में ← वापस और रद्द करें|Back and Cancel on every form', 'प्रगति: इकाई → LO खोलें, Pace, अनुमानित समाप्ति, उपस्थिति, उपचारात्मक, Check-in, सत्र न होने के कारण, सत्यापन बाकी LO|Progress: units → LOs, pace, projected finish, attendance, remedial, check-in, not-held reasons, LOs pending verification',
     'WhatsApp और PDF: हर एंट्री, दैनिक सारांश, कक्षा प्रगति, मासिक रिपोर्ट|WhatsApp and PDF: each entry, daily summary, class progress, monthly report', 'सेटिंग्स, शिकायत / सुझाव, अधिकारियों की टिप्पणियाँ, अपडेट पॉप-अप|Settings, complaint / suggestions, comments from officials, update pop-up'],
@@ -389,15 +393,15 @@ function viewSettings() {
     '<label>' + L('थीम', 'Theme') + '</label><div class="seg" id="stTheme"><button data-v="light" class="' + (th !== 'dark' ? 'on' : '') + '">☀ ' + L('लाइट', 'Light') + '</button><button data-v="dark" class="' + (th === 'dark' ? 'on' : '') + '">🌙 ' + L('डार्क', 'Dark') + '</button></div>' +
     '<label>' + L('अक्षर का आकार', 'Text size') + '</label><div class="seg" id="stFs">' + [['n', 'सामान्य|Normal'], ['l', 'बड़ा|Large'], ['xl', 'और बड़ा|Larger']].map(function (x) { return '<button data-v="' + x[0] + '" class="' + (fs === x[0] ? 'on' : '') + '">' + LL(x[1]) + '</button>'; }).join('') + '</div>' +
     '<label class="tick" style="margin-top:10px"><input type="checkbox" id="stHc"' + (hc ? ' checked' : '') + '> ' + L('ज़्यादा contrast (तेज़ धूप / कम रोशनी)', 'High contrast (bright sun / dim rooms)') + '</label></div>' +
-    '<div class="card set-sec"><h2>🔔 ' + L('अनुस्मारक सूचना', 'Reminder notification') + '</h2><p class="small muted">' + L('हर ' + RULES.reminder_hours + ' घंटे में कोई एंट्री न हो या डेटा sync न हुआ हो तो फ़ोन पर सूचना।', 'A phone notification if there is no entry or data is unsynced for ' + RULES.reminder_hours + ' hours.') + '</p>' +
+    '<div class="card set-sec"><h2>🔔 ' + L('अनुस्मारक सूचना', 'Reminder notification') + ' ' + qh('reminder') + '</h2><p class="small muted">' + L('हर ' + RULES.reminder_hours + ' घंटे में कोई एंट्री न हो या डेटा sync न हुआ हो तो फ़ोन पर सूचना।', 'A phone notification if there is no entry or data is unsynced for ' + RULES.reminder_hours + ' hours.') + '</p>' +
     (notif === 'unsupported' ? '<p class="small">' + L('यह फ़ोन सूचना सपोर्ट नहीं करता', 'This phone does not support notifications') + '</p>' : notif === 'granted' ? '<p class="small">✓ ' + L('चालू है', 'On') + '</p>' : '<button class="btn ghost sm" id="stNotif">' + L('चालू करें', 'Turn on') + '</button>') + '</div>' +
-    '<div class="card set-sec"><h2>↻ ' + L('डेटा सिंक', 'Data sync') + '</h2><p class="small">' + L('बाकी रिकॉर्ड: ', 'Pending records: ') + '<b>' + S.outbox.length + '</b><br>' + L('अंतिम sync: ', 'Last sync: ') + (S.lastSync ? fmtDT(S.lastSync) : '—') +
+    '<div class="card set-sec"><h2>↻ ' + L('डेटा सिंक', 'Data sync') + ' ' + qh('sync') + '</h2><p class="small">' + L('बाकी रिकॉर्ड: ', 'Pending records: ') + '<b>' + S.outbox.length + '</b><br>' + L('अंतिम sync: ', 'Last sync: ') + (S.lastSync ? fmtDT(S.lastSync) : '—') +
     (S.outbox.some(function (o) { return o.lastError; }) ? '<br><span style="color:var(--red)">' + L('अंतिम त्रुटि: ', 'Last error: ') + esc(S.outbox.filter(function (o) { return o.lastError; })[0].lastError) + '</span>' : '') + '</p><button class="btn ghost sm" id="stSync">↻ ' + L('अभी sync करें', 'Sync now') + '</button></div>' +
-    '<div class="card set-sec"><h2>💾 ' + L('ऑफ़लाइन डेटा', 'Offline data') + '</h2>' + row('stBackup', '⬇', L('बैकअप फ़ाइल डाउनलोड करें', 'Download backup file')) + row('stRestore', '⤓', L('सर्वर से डेटा वापस लाएँ', 'Restore data from server')) + '</div>' +
+    '<div class="card set-sec"><h2>💾 ' + L('ऑफ़लाइन डेटा', 'Offline data') + ' ' + qh('backup') + '</h2>' + row('stBackup', '⬇', L('बैकअप फ़ाइल डाउनलोड करें', 'Download backup file')) + row('stRestore', '⤓', L('सर्वर से डेटा वापस लाएँ', 'Restore data from server')) + '</div>' +
     '<div class="card set-sec"><h2>❓ ' + L('मदद व संपर्क', 'Help & contact') + '</h2>' + row('stHelp', '📖', L('मदद', 'Help')) + row('stNew', '🆕', L('नया क्या है', 'What\'s new')) +
     row('stTk', '📝', L('शिकायत / सुझाव', 'Complaint / Suggestions') + (openT ? ' <span class="badge-n">' + openT + '</span>' : ''), L('जवाब इसी पेज पर आता है', 'Replies come on this page')) + '</div>' +
-    '<div class="card set-sec"><h2>📱 ' + L('फ़ोन की जगह', 'Phone storage') + '</h2><p class="small">' + L('फ़ोन में रखी फ़ोटो: ', 'Photos kept on phone: ') + '<b>' + photos + '</b></p><p class="tiny muted">' + L('30 दिन से पुरानी, sync हो चुकी फ़ोटो फ़ोन से हटती हैं (हर सप्ताह अपने-आप) – सर्वर पर सुरक्षित रहती हैं।', 'Synced photos older than 30 days are removed from the phone (weekly, automatically) – they stay safe on the server.') + '</p><button class="btn ghost sm" id="stClean">' + L('अभी साफ़ करें', 'Clean now') + '</button></div>' +
-    '<div class="card set-sec"><h2>ℹ ' + L('ऐप के बारे में', 'About the app') + '</h2><p class="small">' + L('VE कोर्स ट्रैकर – संस्करण ', 'VE Course Tracker – version ') + '<b>' + CFG.APP_VERSION + '</b><br>' +
+    '<div class="card set-sec"><h2>📱 ' + L('फ़ोन की जगह', 'Phone storage') + ' ' + qh('photos') + '</h2><p class="small">' + L('फ़ोन में रखी फ़ोटो: ', 'Photos kept on phone: ') + '<b>' + photos + '</b></p><p class="tiny muted">' + L('30 दिन से पुरानी, sync हो चुकी फ़ोटो फ़ोन से हटती हैं (हर सप्ताह अपने-आप) – सर्वर पर सुरक्षित रहती हैं।', 'Synced photos older than 30 days are removed from the phone (weekly, automatically) – they stay safe on the server.') + '</p><button class="btn ghost sm" id="stClean">' + L('अभी साफ़ करें', 'Clean now') + '</button></div>' +
+    '<div class="card set-sec"><h2>ℹ ' + L('ऐप के बारे में', 'About the app') + ' ' + qh('about') + '</h2><p class="small">' + L('VE कोर्स ट्रैकर – संस्करण ', 'VE Course Tracker – version ') + '<b>' + CFG.APP_VERSION + '</b><br>' +
     L('पाठ्यक्रम: ', 'Curriculum: ') + S.jobroles.length + L(' जॉब रोल', ' job roles') + ' · ' + L('पाठ्यक्रम संस्करण: ', 'curriculum version: ') + esc(verText(S.srv && S.srv.curVer)) + '<br>' + L('नियम संस्करण: ', 'rules version: ') + esc(verText(S.srv && S.srv.rulesVer)) + '</p>' +
     row('stUpd', '🆕', L('अपडेट जाँचें', 'Check for update')) + row('stBoot', '⟳', L('नियम व पाठ्यक्रम अभी लाएँ', 'Fetch rules & curriculum now')) + row('stResend', '⇪', L('सारा डेटा दोबारा भेजें', 'Resend all data')) +
     '<button class="btn red block" id="stOut" style="margin-top:12px">⎋ ' + L('लॉगआउट', 'Log out') + '</button></div>');
@@ -425,7 +429,7 @@ function applyDisplay() { var fs = localStorage.getItem('kp_fs') || 'n', hc = lo
 function changePasswordModal() {
   if (S.user.demo) return toast(L('डेमो मोड', 'Demo mode')); if (!needOnline()) return;
   modal('<h2>🔑 ' + L('पासवर्ड बदलें', 'Change password') + '</h2><label>' + L('पुराना पासवर्ड', 'Old password') + '</label><input id="cpO" type="password"><label>' + L('नया पासवर्ड (कम से कम 6 अक्षर, अंक सहित)', 'New password (min 6 chars, with a digit)') + '</label><input id="cpN" type="password"><label>' + L('दोबारा लिखें', 'Repeat') + '</label><input id="cpN2" type="password">' +
-    '<div class="btns"><button class="btn ghost" id="cpX">' + L('रद्द करें', 'Cancel') + '</button><button class="btn" id="cpOk">' + L('सहेजें', 'Save') + '</button></div>', function (b) {
+    '<div class="btns"><button class="btn ghost" id="cpX">' + L('रद्द करें', 'Cancel') + '</button><button class="btn" id="cpOk">' + 'Submit' + '</button></div>', function (b) {
     $('#cpX', b).onclick = closeModal;
     $('#cpOk', b).onclick = function () {
       var o = $('#cpO', b).value, n = $('#cpN', b).value;
@@ -478,8 +482,8 @@ function cleanPhotos(manual) {
 }
 var HELP_TXT = [
   ['📍 Check-in', 'स्कूल पहुँचकर रोज़ एक बार। लोकेशन (GPS) चालू रखें और अपनी सेल्फ़ी लें। लोकेशन न मिले तो फ़ोन की Settings → Location चालू करें और "दोबारा लोकेशन लें" दबाएँ।|Once a day at school. Keep Location on and take a selfie. If location fails, turn on Location and press "Retry location".'],
-  ['📝 ' + 'सत्र|Session', '1) कक्षा और तारीख चुनें। 2) कक्षा हुई? हाँ/नहीं। 3) पीरियड और मिनट। 4) हर पीरियड का LO और प्रकार – हर प्रकार के नीचे नोट बताता है कि घंटे कहाँ जुड़ेंगे। 5) आज जो टॉपिक कराए, टैप करें। 6) उपस्थित बालक/बालिका। 7) "उपचारात्मक" चुना हो तो कितने छात्रों को पढ़ाया। ← वापस या रद्द करें से बिना सहेजे लौट सकते हैं।|1) Choose class and date. 2) Held? 3) Periods and minutes. 4) LO and type of each period – the note under the type says where hours go. 5) Tap topics done. 6) Boys/girls present. 7) For "Remedial", how many students. ← Back or Cancel leaves without saving.'],
-  ['✓ LO ' + 'सत्यापन|verification', 'LO तभी "सत्यापित-पूर्ण" गिना जाता है जब आपने "पूरा" चुना हो, निर्धारित घंटों के ' + '{h}' + '% से अधिक हुए हों, प्रायोगिक LO में प्रैक्टिकल घंटे पर्याप्त हों और {t}% टॉपिक/गतिविधियाँ टिक हों। उपचारात्मक घंटे प्रगति में नहीं जुड़ते।|An LO is "verified-complete" when you marked it complete, logged more than {h}% of planned hours, enough practical hours (practical LOs) and ticked {t}% of topics/activities. Remedial hours do not add to progress.'],
+  ['📝 ' + 'सत्र|Session', '1) कक्षा और तारीख (आज या कल) चुनें। 2) कक्षा हुई? हाँ/नहीं। 3) पीरियड और मिनट। 4) हर पीरियड का LO और प्रकार – हर प्रकार के नीचे नोट बताता है कि घंटे कहाँ जुड़ेंगे। 5) आज जो टॉपिक कराए, टैप करें – सभी टॉपिक टिक और घंटे पूरे होने पर LO अपने-आप पूरा होता है। 6) उपस्थित बालक/बालिका। 7) "उपचारात्मक" चुना हो तो कितने छात्रों को पढ़ाया। ← वापस या रद्द करें से बिना सहेजे लौट सकते हैं।|1) Choose class and date. 2) Held? 3) Periods and minutes. 4) LO and type of each period – the note under the type says where hours go. 5) Tap topics done. 6) Boys/girls present. 7) For "Remedial", how many students. ← Back or Cancel leaves without saving.'],
+  ['✓ LO ' + 'सत्यापन|verification', 'LO अपने-आप पूरा होता है जब सभी टॉपिक/गतिविधियाँ टिक हों और घंटे निर्धारित के ' + '{h}' + '% हों; "सत्यापित-पूर्ण" तब जब साथ में प्रायोगिक LO में प्रैक्टिकल घंटे पर्याप्त हों और {t}% टॉपिक/गतिविधियाँ टिक हों। उपचारात्मक घंटे प्रगति में नहीं जुड़ते।|An LO is "verified-complete" when you marked it complete, logged more than {h}% of planned hours, enough practical hours (practical LOs) and ticked {t}% of topics/activities. Remedial hours do not add to progress.'],
   ['📊 ' + 'प्रगति|Progress', 'Pace = पढ़ाए उपयोगी घंटे ÷ (कुल निर्धारित घंटे × बीता सत्र-समय)। 🟢 ≥ {g}% · 🟡 ≥ {a}% · 🔴 कम। अनुमानित समाप्ति = इसी रफ़्तार से पूरा पाठ्यक्रम कब पूरा होगा।|Pace = useful hours ÷ (planned hours × share of term gone). 🟢 ≥ {g}% · 🟡 ≥ {a}% · 🔴 below. Projected finish = when the course ends at this speed.'],
   ['↻ Sync', 'बिना इंटरनेट भी सब कुछ भरा जा सकता है; नेट आते ही अपने-आप sync होगा। ऊपर ↻ पर संख्या बाकी रिकॉर्ड दिखाती है।|Everything works offline; it syncs automatically when the internet is back. The number on ↻ shows pending records.']
 ];
@@ -510,3 +514,60 @@ function checkReminder() {
   if (navigator.serviceWorker && navigator.serviceWorker.ready) navigator.serviceWorker.ready.then(function (r) { r.showNotification(L('VE कोर्स ट्रैकर', 'VE Course Tracker'), opt); }).catch(function () { try { new Notification(L('VE कोर्स ट्रैकर', 'VE Course Tracker'), opt); } catch (e) {} });
 }
 applyDisplay();
+
+/* ================= v2.1: "?" help next to each item (short – what it is, how to fill, how to read) ================= */
+var HELPQ = {
+  checkin: ['Check-in|Check-in', 'स्कूल पहुँचकर रोज़ एक बार "आज का Check-in करें" दबाएँ – सेल्फ़ी लें, लोकेशन अपने-आप आती है। आज का सत्र Check-in के बाद ही भरा जा सकता है।|Once a day at school press "Check in for today" – take a selfie; location is captured automatically. Today\'s session can be filled only after check-in.'],
+  home: ['मेरी कक्षाएँ|My classes', 'हर कक्षा (जॉब रोल + कक्षा) का एक कार्ड। "आज का सत्र भरें" दबाएँ। लाल "बाकी" लिंक = कल की एंट्री छूटी है – वहीं से भरें। हरा ✓ = आज भरा जा चुका।|One card per class (job role + class). Press "Fill today\'s session". Red "Pending" link = yesterday\'s entry is missing – fill it from there. Green ✓ = done today.'],
+  coursepct: ['पाठ्यक्रम %|Course %', 'इस कक्षा के पूरे पाठ्यक्रम (सभी LO के तय घंटे) में से कितना पढ़ाया गया। सत्यापित LO पूरे गिने जाते हैं, बाकी LO के घंटे अधिकतम {cap}% तक।|How much of this class\'s full curriculum (planned hours of all LOs) is taught. Verified LOs count fully, others up to {cap}% of their hours.'],
+  selfie: ['सेल्फ़ी|Selfie', '"कैमरा खोलें" दबाकर अपनी साफ़ सेल्फ़ी लें। फ़ोटो पर तारीख-समय और आपकी ID अपने-आप लिखी जाती है।|Press "Open camera" and take a clear selfie. Date, time and your ID are stamped on it automatically.'],
+  location: ['लोकेशन|Location', 'फ़ोन का GPS (Location) चालू रखें। ±200 मीटर से कम सटीकता अच्छी है। न मिले तो खुली जगह जाकर "दोबारा लोकेशन लें" दबाएँ।|Keep GPS (Location) on. Accuracy under ±200 m is good. If it fails, move to an open area and press "Retry location".'],
+  sclass: ['कक्षा|Class', 'जिस कक्षा का सत्र भर रहे हैं उसे टैप करें। हर कक्षा = एक जॉब रोल + एक कक्षा (9/10/11/12)।|Tap the class you are filling. Each class = one job role + one grade (9/10/11/12).'],
+  date: ['तारीख|Date', 'जिस दिन सत्र सच में लिया गया, वही तारीख चुनें। सिर्फ़ आज या कल की तारीख चल सकती है; कल की एंट्री "देर से" गिनी जाती है। जिस दिन की एंट्री पहले से है, वह तारीख धुंधली दिखती है।|Choose the date on which the session was actually taken. Only today or yesterday; yesterday\'s entry counts as late. Dates already filled are greyed out.'],
+  held: ['कक्षा हुई?|Held?', 'VE पीरियड लगा तो "हाँ"। अवकाश, परीक्षा, VT छुट्टी आदि पर "नहीं" चुनें और कारण टैप करें – तब पढ़ाई का हिस्सा नहीं भरना होता।|"Yes" if the VE period took place. For holiday, exam, VT leave etc. choose "No" and tap the reason – no teaching details then.'],
+  reason: ['कारण|Reason', 'सत्र न होने का सही कारण टैप करें। "अन्य" चुनने पर कारण लिखें। यह डैशबोर्ड पर "सत्र न होने के कारण" में दिखता है।|Tap the real reason. For "Other" write it. It shows on the dashboard under "Reasons not held".'],
+  time: ['समय|Time', 'कितने पीरियड लगे (1–4) और हर पीरियड कितने मिनट का था। कुल घंटे = पीरियड × मिनट ÷ 60। मिनट कक्षा की सेटिंग से पहले से भरे रहते हैं।|How many periods (1–4) and minutes per period. Hours = periods × minutes ÷ 60. Minutes come pre-filled from the class settings.'],
+  lotype: ['LO और पीरियड प्रकार|LO and period type', 'हर पीरियड का LO अपने-आप भरा आता है (जारी या अगला LO); ज़रूरत हो तो "बदलें"। प्रकार: थ्योरी = पूरा पीरियड थ्योरी में, प्रैक्टिकल = पूरा प्रैक्टिकल में, आधा-आधा = आधा-आधा, उपचारात्मक = कमज़ोर छात्रों को दोबारा पढ़ाया (प्रगति में नहीं जुड़ता)।|Each period\'s LO comes pre-filled (ongoing or next LO); "Change" if needed. Type: theory = whole period theory, practical = whole period practical, half-half = half each, remedial = re-teaching weak students (does not add to progress).'],
+  topics: ['आज क्या कराया|What was done', 'आज जो थ्योरी टॉपिक और प्रैक्टिकल गतिविधियाँ कराईं, उन्हें टैप करें (हर LO पर कम से कम 1)। सभी टॉपिक-गतिविधियाँ टिक होने और घंटे पूरे होने पर LO अपने-आप पूरा होता है।|Tap the theory topics and practical activities done today (at least 1 per LO). When all are ticked and hours are met, the LO completes by itself.'],
+  autodone: ['LO अपने-आप पूरा|LO completes by itself', 'अब "LO पूरा" बटन नहीं है। LO तब पूरा होता है जब उसके सभी थ्योरी टॉपिक और प्रैक्टिकल गतिविधियाँ कम से कम एक बार टिक हों और दर्ज घंटे तय घंटों के {h}% या अधिक हों। फिर प्रैक्टिकल घंटे भी {x}% हों तो "सत्यापित"।|There is no "LO complete" button. An LO completes when all its theory topics and practical activities are ticked at least once and logged hours reach {h}% of planned. With practical hours ≥ {x}% too, it is "verified".'],
+  present: ['उपस्थिति|Attendance', 'आज VE पीरियड में मौजूद बालक और बालिका की संख्या। पहले से सब उपस्थित भरा रहता है – अनुपस्थित हों तो − दबाएँ। संख्या VE नामांकन से ज़्यादा नहीं हो सकती।|Boys and girls present in today\'s VE period. All present is pre-filled – press − for absentees. Cannot exceed VE enrolment.'],
+  remedial: ['उपचारात्मक छात्र|Remedial students', 'उपचारात्मक पीरियड में कितने छात्रों को दोबारा पढ़ाया – 1 से उपस्थित संख्या तक।|How many students were re-taught in the remedial period – 1 up to the number present.'],
+  remarks: ['टिप्पणी|Remarks', 'कोई ख़ास बात हो तो लिखें (वैकल्पिक), जैसे लैब की समस्या या अतिथि वक्ता।|Anything special (optional), e.g. a lab problem or a guest speaker.'],
+  me: ['आप|You', 'अपना पूरा नाम और 10 अंकों का मोबाइल (6–9 से शुरू)।|Your full name and 10-digit mobile (starting 6–9).'],
+  vtp: ['VTP|VTP', 'आपकी प्रशिक्षण प्रदाता संस्था (जिसके माध्यम से आप VT हैं)। डैशबोर्ड VTP-वार इसी से बनता है।|Your training provider. The dashboard groups VTs by this.'],
+  school: ['विद्यालय|School', 'UDISE कोड के 2–3 अंक लिखकर सूची से चुनें, या ज़िला चुनकर नाम से छाँटें। ब्लॉक सूची में न हो तो चुनें।|Type 2–3 digits of the UDISE code and pick, or choose the district and filter by name. Pick the block if missing.'],
+  classes: ['मेरी कक्षाएँ|My classes', 'हर जॉब रोल + कक्षा एक बार जोड़ें। एक ही कक्षा के दो सेक्शन हों तो एक ही कक्षा जोड़ें और नामांकन जोड़कर भरें।|Add each job role + class once. If a class has two sections, add it once with the combined enrolment.'],
+  sector: ['सेक्टर|Sector', 'सूची से सेक्टर चुनें, फिर उसका जॉब रोल और कक्षा टैप करें।|Pick the sector from the list, then tap its job role and class.'],
+  ppw: ['पीरियड व मिनट|Periods & minutes', 'टाइम-टेबल में इस कक्षा के VE पीरियड प्रति सप्ताह, और एक पीरियड कितने मिनट का है। "इस सप्ताह तय घंटे" इसी से बनते हैं।|VE periods per week in the timetable and minutes per period. "Planned this week" comes from this.'],
+  enrol: ['VE नामांकन|VE enrolment', 'इस कक्षा में इस जॉब रोल के कुल बालक और बालिका। बदलने पर "कक्षा बदलें" से ठीक करें।|Total boys and girls of this job role in this class. Update via "Edit class" when it changes.'],
+  term: ['सत्र तिथियाँ|Term dates', 'Pace राज्य की सत्र तिथियों से निकलता है (Admin)। सिर्फ़ तभी बदलें जब इस कक्षा का सत्र सच में अलग हो, कारण लिखकर।|Pace uses the state term dates (Admin). Change only if this class\'s term really differs, with a reason.'],
+  entries: ['मेरी एंट्री|My entries', 'सभी भेजी गई एंट्री। "बाकी" = अभी sync नहीं हुई (नेट आते ही होगी), "Synced" = सर्वर पर पहुँची। गलती हो तो एंट्री खोलें → Void (कारण सहित) → दोबारा भरें।|All entries. "Pending" = not yet synced (it will sync when online), "Synced" = on the server. If wrong: open → Void (with reason) → fill again.'],
+  compliance: ['Check-in अनुपालन|Check-in compliance', 'Check-in वाले दिन ÷ अपेक्षित कार्य-दिवस। कार्य-दिवस हर महीने के लिए Admin तय करते हैं; चालू महीने में अब तक के दिनों के अनुपात में गिने जाते हैं (जैसे 22 कार्य-दिवस, 4 दिसंबर → लगभग 3)। स्ट्रीक = लगातार कितने दिन Check-in।|Days with check-in ÷ expected working days. Admin sets working days per month; the current month counts pro-rata (e.g. 22 working days, 4 Dec → about 3). Streak = consecutive days checked in.'],
+  coverage: ['कवरेज|Coverage', 'पूरे पाठ्यक्रम का कितना हिस्सा पूरा। सत्यापित LO = पूरे घंटे, बाकी = पढ़ाए घंटे (अधिकतम {cap}%)।|Share of the full curriculum done. Verified LO = full hours, others = hours taught (max {cap}%).'],
+  pace: ['Pace|Pace', 'Pace = पढ़ाए उपयोगी घंटे ÷ (कुल तय घंटे × बीता सत्र-समय)। 🟢 ≥ {g}% समय पर, 🟡 ≥ {a}% थोड़ा पीछे, 🔴 बहुत पीछे।|Pace = useful hours ÷ (total planned × share of term gone). 🟢 ≥ {g}% on track, 🟡 ≥ {a}% slightly behind, 🔴 far behind.'],
+  eta: ['अनुमानित समाप्ति|Projected finish', 'इसी रफ़्तार से पूरा पाठ्यक्रम किस तारीख तक होगा। 5 सत्र के बाद दिखता है। लाल = सत्र-अंत के बाद – पीरियड बढ़ाने की ज़रूरत।|The date the course ends at the current speed. Shows after 5 sessions. Red = after term end – more periods needed.'],
+  week: ['इस सप्ताह|This week', 'इस सप्ताह (सोम से) पढ़ाए घंटे बनाम तय घंटे (पीरियड/सप्ताह × मिनट)।|Hours taught this week (from Monday) vs planned (periods/week × minutes).'],
+  thpr: ['थ्योरी · प्रैक्टिकल|Theory · practical', 'पढ़ाए घंटे / पाठ्यक्रम में तय घंटे – थ्योरी और प्रैक्टिकल अलग। हर LO की तय सीमा तक ही गिने जाते हैं।|Hours taught / planned – theory and practical separately, each LO counted up to its plan.'],
+  prshare: ['प्रैक्टिकल हिस्सा|Practical share', 'पढ़ाए घंटों में प्रैक्टिकल का %, कोष्ठक में पाठ्यक्रम का %। "कम" = {pw}% (या पाठ्यक्रम से) कम – प्रैक्टिकल पीरियड बढ़ाएँ।|Practical % of hours taught; curriculum % in brackets. "Low" = below {pw}% (or the curriculum) – add practical periods.'],
+  attendance: ['उपस्थिति व उपचारात्मक|Attendance & remedial', 'औसत उपस्थिति = कुल उपस्थित ÷ कुल नामांकित (हुए सत्रों में)। लाल पट्टी = {att}% से कम वाला दिन। उपचारात्मक छात्र-बार = हर उपचारात्मक सत्र में भरी संख्या का जोड़।|Average attendance = total present ÷ total enrolled in held sessions. Red bar = day below {att}%. Remedial student-times = sum of the numbers entered in each remedial session.'],
+  notheld: ['सत्र नहीं हुए|Not held', 'जिन दिनों "कक्षा नहीं हुई" चुना, उनके कारण और गिनती।|Days marked "not held", by reason.'],
+  pending: ['सत्यापन बाकी|Pending verification', 'जो LO अपने-आप पूरे हो चुके पर सत्यापन की कोई शर्त अधूरी है (जैसे प्रैक्टिकल घंटे कम)। लाल लाइन में कमी लिखी है।|LOs completed automatically but missing a verification condition (e.g. low practical hours). The red line says what is missing.'],
+  units: ['इकाई-वार|By unit', 'इकाई पर टैप करें – उसके सभी LO उनकी स्थिति और घंटों के साथ खुलेंगे। ✓ सत्यापित · ◉ पूर्ण-असत्यापित · ◑ जारी · ◔ शुरू · ○ शुरू नहीं।|Tap a unit to see its LOs with status and hours. ✓ verified · ◉ complete-unverified · ◑ going · ◔ started · ○ not started.'],
+  monthly: ['मासिक रिपोर्ट|Monthly report', 'महीना चुनें – Check-in, हर कक्षा के सत्र, घंटे, उपस्थिति, उपचारात्मक और पूरे हुए LO। WhatsApp पर भेजें या PDF डाउनलोड करें।|Pick a month – check-in, sessions, hours, attendance, remedial and LOs completed per class. Send on WhatsApp or download PDF.'],
+  daily: ['दैनिक सारांश|Daily summary', 'किसी दिन का Check-in और सभी कक्षाओं की एंट्री – WhatsApp या PDF।|Check-in and all classes\' entries of a day – WhatsApp or PDF.'],
+  reminder: ['अनुस्मारक|Reminder', 'चालू करने पर, तय घंटों तक एंट्री न हो या डेटा sync न हो तो फ़ोन पर सूचना आती है।|When on, the phone notifies you if there is no entry or unsynced data for the set hours.'],
+  sync: ['डेटा सिंक|Data sync', 'बिना इंटरनेट सब भरा जा सकता है; नेट आते ही अपने-आप सर्वर पर जाता है। बाकी संख्या 0 होनी चाहिए।|Everything works offline and goes to the server when online. Pending should become 0.'],
+  backup: ['बैकअप / वापस लाना|Backup / restore', 'बैकअप = फ़ोन का सारा डेटा एक फ़ाइल में। वापस लाना = नया फ़ोन या ऐप साफ़ होने पर सर्वर से अपना डेटा।|Backup = all phone data in one file. Restore = bring your data from the server to a new or reset phone.'],
+  photos: ['फ़ोन की जगह|Phone storage', '30 दिन से पुरानी और sync हो चुकी फ़ोटो फ़ोन से हटती हैं; सर्वर पर सुरक्षित रहती हैं।|Synced photos older than 30 days are removed from the phone; they stay on the server.'],
+  about: ['ऐप के बारे में|About', 'संस्करण, पाठ्यक्रम व नियम संस्करण। "नियम व पाठ्यक्रम अभी लाएँ" = Admin के नए बदलाव तुरंत लें। "दोबारा भेजें" = सर्वर पर कुछ छूटा लगे तो।|Version, curriculum and rules versions. "Fetch now" = take Admin\'s latest changes now. "Resend" = if something seems missing on the server.'],
+  tickets: ['शिकायत / सुझाव|Complaint / Suggestions', 'समस्या या सुझाव भेजें। सुझाव को छोड़कर बाकी में स्क्रीनशॉट/फ़ोटो ज़रूरी है। जवाब इसी पेज पर आता है; हल हो जाए तो "बंद करें"।|Send a problem or suggestion. A screenshot/photo is required except for a suggestion. The reply comes here; press "close" when solved.']
+};
+function qh(key) { return '<button type="button" class="qh" data-qh="' + key + '" aria-label="?">?</button>'; }
+function showQ(key) {
+  var h = HELPQ[key]; if (!h) return;
+  var t = LL(h[1]).replace(/\{h\}/g, RULES.verify_hours_pct).replace(/\{x\}/g, RULES.verify_practical_pct).replace(/\{cap\}/g, RULES.credit_cap_pct).replace(/\{g\}/g, RULES.pace_green).replace(/\{a\}/g, RULES.pace_amber).replace(/\{pw\}/g, RULES.practical_share_warn).replace(/\{att\}/g, RULES.attendance_warn_pct);
+  var pop = $('#qpop'); if (!pop) { pop = document.createElement('div'); pop.id = 'qpop'; document.body.appendChild(pop); }
+  pop.innerHTML = '<div class="qbox"><b>❓ ' + esc(LL(h[0])) + '</b><p>' + esc(t) + '</p><button type="button" class="btn sm" id="qOk">' + L('समझ गया', 'Got it') + '</button></div>';
+  pop.className = 'on'; pop.onclick = function (e) { if (e.target === pop || e.target.id === 'qOk') pop.className = ''; };
+}
+document.addEventListener('click', function (e) { var b = e.target.closest && e.target.closest('[data-qh]'); if (!b) return; e.preventDefault(); e.stopPropagation(); showQ(b.dataset.qh); }, true);

@@ -9,7 +9,7 @@ function L(hi, en) { return LANG === 'en' ? (en || hi) : hi; }
 function LL(pair) { var p = String(pair).split('|'); return LANG === 'en' ? (p[1] || p[0]) : p[0]; }
 function toast(m, ms) { var t = $('#toast'); t.textContent = m; t.classList.remove('hidden'); clearTimeout(t._h); t._h = setTimeout(function () { t.classList.add('hidden'); }, ms || 3000); }
 function modal(html, mount, wide) { var b = $('#modalBox'); b.className = 'modal-box' + (wide ? ' wide' : ''); b.innerHTML = html; $('#modal').classList.remove('hidden'); $('#modal').onclick = function (e) { if (e.target.id === 'modal') closeModal(); }; if (mount) mount(b); }
-function closeModal() { $('#modal').classList.add('hidden'); $('#modalBox').innerHTML = ''; }
+function closeModal() { $('#modal').classList.add('hidden'); $('#modalBox').innerHTML = ''; if (A.pendingRedraw) { A.pendingRedraw = false; var y = window.scrollY; shell(); window.scrollTo(0, y); } }
 function opt(v, l, sel) { return '<option value="' + esc(v) + '"' + (String(sel) === String(v) ? ' selected' : '') + '>' + esc(l) + '</option>'; }
 function r1(x) { return Math.round((Number(x) || 0) * 10) / 10; }
 function pct(a, b) { return b > 0 ? Math.round(a / b * 1000) / 10 : 0; }
@@ -44,7 +44,7 @@ function viewLogin(msg) {
       A.user = r.user; A.token = r.token;
       var pw0 = $('#lP').value, fin = function () { sessionStorage.setItem('vct_dash', JSON.stringify({ user: r.user, token: A.token })); load(); };
       if (!r.mustChange) return fin();
-      modal('<h2>🔑 ' + L('नया पासवर्ड बनाएँ', 'Set a new password') + '</h2><p class="small">' + L('पहली बार लॉगिन – आगे बढ़ने से पहले अपना नया पासवर्ड बनाएँ।', 'First login – choose your own new password to continue.') + '</p><label>' + L('नया पासवर्ड (कम से कम 8 अक्षर, अक्षर व अंक)', 'New password (min 8, letters and digits)') + '</label><input id="mcN" type="password"><label>' + L('दोबारा', 'Repeat') + '</label><input id="mcN2" type="password"><div class="btns"><button class="btn ghost" id="mcNo">' + L('लॉगआउट', 'Log out') + '</button><button class="btn" id="mcOk">' + L('सहेजें', 'Save') + '</button></div>', function (bx) {
+      modal('<h2>🔑 ' + L('नया पासवर्ड बनाएँ', 'Set a new password') + '</h2><p class="small">' + L('पहली बार लॉगिन – आगे बढ़ने से पहले अपना नया पासवर्ड बनाएँ।', 'First login – choose your own new password to continue.') + '</p><label>' + L('नया पासवर्ड (कम से कम 8 अक्षर, अक्षर व अंक)', 'New password (min 8, letters and digits)') + '</label><input id="mcN" type="password"><label>' + L('दोबारा', 'Repeat') + '</label><input id="mcN2" type="password"><div class="btns"><button class="btn ghost" id="mcNo">' + L('लॉगआउट', 'Log out') + '</button><button class="btn" id="mcOk">' + 'Submit' + '</button></div>', function (bx) {
         $('#mcNo', bx).onclick = function () { closeModal(); logout(); };
         $('#mcOk', bx).onclick = function () {
           var n = $('#mcN', bx).value; if (n !== $('#mcN2', bx).value) return toast(L('दोनों पासवर्ड मेल नहीं खाते', 'Passwords do not match'));
@@ -56,22 +56,53 @@ function viewLogin(msg) {
     }).catch(function () { b.disabled = false; toast(L('नेटवर्क त्रुटि', 'Network error')); });
   }
 }
-function logout(msg) { sessionStorage.removeItem('vct_dash'); A.user = null; A.token = null; A.data = null; viewLogin(msg); }
+function logout(msg) { DC.clear(); sessionStorage.removeItem('vct_dash'); A.user = null; A.token = null; A.data = null; viewLogin(msg); }
 function setLang(l) { LANG = l; localStorage.setItem('vct_dash_lang', l); document.documentElement.lang = l; }
+
+/* ---------------- v2.1 browser cache (IndexedDB): open with the saved copy at once, check the server in the background ---------------- */
+var DC = (function () {
+  var dbp = null;
+  function db() { if (!dbp) dbp = new Promise(function (ok, no) { if (!window.indexedDB) return no(new Error('no idb')); var q = indexedDB.open('vct_dash_cache', 1); q.onupgradeneeded = function () { q.result.createObjectStore('d'); }; q.onsuccess = function () { ok(q.result); }; q.onerror = function () { no(q.error); }; }); return dbp; }
+  function tx(mode, fn) { return db().then(function (d) { return new Promise(function (ok, no) { var t = d.transaction('d', mode), st = t.objectStore('d'), r = fn(st); t.oncomplete = function () { ok(r && r.result); }; t.onerror = function () { no(t.error); }; }); }); }
+  return {
+    get: function (k) { return tx('readonly', function (st) { return st.get(k); }).catch(function () { return null; }); },
+    put: function (k, v) { return tx('readwrite', function (st) { st.put(v, k); }).catch(function () {}); },
+    clear: function () { return tx('readwrite', function (st) { st.clear(); }).catch(function () {}); }
+  };
+})();
+function ckey() { return 'snap_' + (A.user ? String(A.user.uid).toLowerCase() : ''); }
+function setUpd(on) { A.updating = on; var t = $('#upTag'); if (t) t.classList.toggle('hidden', !on); }
 
 /* ---------------- data ---------------- */
 function load(keepPage) {
-  if (!A.data) $('#app').innerHTML = '<div class="splash">' + L('डेटा लोड हो रहा है…', 'Loading data…') + '</div>';
-  return api('dashData').then(function (r) {
-    if (!r.ok) { if (!A.data) $('#app').innerHTML = '<div class="splash">' + L('डेटा लोड नहीं हो सका', 'Could not load data') + '<br><span class="small">' + esc(r.message || r.error || '') + '</span><br><br><button class="btn" onclick="load()">↻ ' + L('फिर से कोशिश करें', 'Try again') + '</button> <button class="btn ghost" onclick="logout()">' + L('लॉगआउट', 'Log out') + '</button></div>'; return fail(r); }
+  if (A.data) return fetchFresh(true);
+  $('#app').innerHTML = '<div class="splash">' + L('डेटा लोड हो रहा है…', 'Loading data…') + '</div>';
+  return DC.get(ckey()).then(function (c) {
+    if (c && c.data && c.at) {   // saved copy → show at once
+      A.haveAt = c.at; prepare(c.data); A.user = c.data.meta.user || A.user;
+      if (!keepPage) { var h = location.hash.slice(1); if (PAGES.some(function (p) { return p[0] === h; })) A.page = h; }
+      A.updating = true; shell();
+      return fetchFresh(true);
+    }
+    return fetchFresh(keepPage);
+  });
+}
+function fetchFresh(keepPage) {
+  var had = !!A.data;
+  return api('dashData', { have: had ? A.haveAt : 0 }).then(function (r) {
+    if (r.ok && r.same) { setUpd(false); return; }
+    if (!r.ok) { setUpd(false); if (!A.data) $('#app').innerHTML = '<div class="splash">' + L('डेटा लोड नहीं हो सका', 'Could not load data') + '<br><span class="small">' + esc(r.message || r.error || '') + '</span><br><br><button class="btn" onclick="load()">↻ ' + L('फिर से कोशिश करें', 'Try again') + '</button> <button class="btn ghost" onclick="logout()">' + L('लॉगआउट', 'Log out') + '</button></div>'; return fail(r); }
+    DC.put(ckey(), { at: r.at || r.data.meta.at, data: r.data }); A.haveAt = r.at || r.data.meta.at;
     prepare(r.data); A.user = r.data.meta.user || A.user;
     if (!keepPage) { var h = location.hash.slice(1); if (PAGES.some(function (p) { return p[0] === h; })) A.page = h; }
-    shell();
-  }).catch(function (e) { if (!A.data) $('#app').innerHTML = '<div class="splash">' + esc(e.message) + '<br><button class="btn" onclick="load()">↻</button></div>'; });
+    A.updating = false;
+    if (had && !$('#modal').classList.contains('hidden')) { setUpd(false); toast(L('नए आँकड़े आ गए – खिड़की बंद करने पर दिखेंगे', 'New data arrived – shown when you close this window'), 4000); A.pendingRedraw = true; return; }
+    var y = window.scrollY; shell(); if (had) window.scrollTo(0, y);
+  }).catch(function (e) { setUpd(false); if (!A.data) $('#app').innerHTML = '<div class="splash">' + esc(e.message) + '<br><button class="btn" onclick="load()">↻</button></div>'; });
 }
 function prepare(D) {
   ['sections', 'lo', 'vts', 'weeks', 'quality', 'checkins', 'sessions'].forEach(function (k) { D[k] = D[k] || []; }); D.los = D.los || {}; D.meta = D.meta || {};
-  A.data = D; D.secById = {}; D.sections.forEach(function (s) { s.schoolLabel = (s.school || s.udise) + ' (' + s.udise + ')'; s.vtLabel = s.vt + ' – ' + (s.vtName || ''); s.secLabel = s.jrName + ' · ' + s.cls + '-' + s.sec; D.secById[s.id] = s; });
+  A.data = D; D.secById = {}; D.sections.forEach(function (s) { s.schoolLabel = (s.school || s.udise) + ' (' + s.udise + ')'; s.vtLabel = s.vt + ' – ' + (s.vtName || ''); s.secLabel = s.jrName + ' · ' + L('कक्षा ', 'Class ') + s.cls; D.secById[s.id] = s; });
   D.loBySec = {}; D.lo.forEach(function (r) { (D.loBySec[r[0]] = D.loBySec[r[0]] || []).push(r); });
   D.vtById = {}; D.vts.forEach(function (v) { D.vtById[String(v.vt).toLowerCase()] = v; });
   RL = D.meta.rules || {};
@@ -120,7 +151,7 @@ function shell() {
 function go(p, sub) { A.page = p; if (sub) A.sub[p] = sub; location.hash = p; $$('[data-p]').forEach(function (b) { b.classList.toggle('on', b.dataset.p === p); }); renderTop(); renderPage(); window.scrollTo(0, 0); }
 function renderTop() {
   var m = A.data.meta, title = LL(PAGES.filter(function (p) { return p[0] === A.page; })[0][2]);
-  $('#top').innerHTML = '<div class="row1"><button class="menu-btn" id="mBtn">☰</button><h1>' + esc(title) + '</h1><span class="fresh">' + L('आँकड़े: ', 'Data as of: ') + fmtDT(m.at) + '</span>' +
+  $('#top').innerHTML = '<div class="row1"><button class="menu-btn" id="mBtn">☰</button><h1>' + esc(title) + '</h1><span class="fresh">' + L('आँकड़े: ', 'Data as of: ') + fmtDT(m.at) + '</span><span id="upTag" class="uptag' + (A.updating ? '' : ' hidden') + '">⟳ ' + L('अपडेट हो रहा है…', 'Updating…') + '</span>' +
     '<span class="acts tools"><button class="btn ghost sm" id="refreshBtn" title="' + L('सर्वर पर नई गणना (10 मिनट में एक बार)', 'Recalculate on server (once in 10 min)') + '">↻ ' + L('अभी ताज़ा करें', 'Refresh now') + '</button><button class="btn ghost sm" id="printBtn">🖨 PDF / ' + L('प्रिंट', 'Print') + '</button></span></div>' +
     (m.noCur ? '<div class="alert err" style="margin-top:6px">' + L('पाठ्यक्रम शीट नहीं जुड़ी – LO-स्तर आँकड़े शून्य हैं (Admin: VE Tracker → पाठ्यक्रम शीट जोड़ें)', 'Curriculum sheet not linked – LO figures are zero') + '</div>' : '') + (A.page === 'comments' ? '' : filtersHtml());
   $('#mBtn').onclick = function () { $('#side').classList.toggle('open'); };
@@ -133,7 +164,7 @@ function refreshNow() {
   api('dashRefresh').then(function (r) {
     if (!r.ok && r.error === 'cooldown') toast(L('अभी-अभी ताज़ा हुआ था – ' + r.wait + ' मिनट बाद फिर कोशिश करें। अभी के आँकड़े लोड कर रहे हैं।', 'Refreshed recently – try again in ' + r.wait + ' min. Loading the latest data.'), 4500);
     else if (!r.ok) fail(r); else toast(L('नई गणना पूरी ✓', 'Recalculated ✓'));
-    return load(true);
+    return fetchFresh(true);
   }).catch(function () {}).then(function () { var x = $('#refreshBtn'); if (x) x.disabled = false; });
 }
 function renderPage() {
@@ -230,14 +261,14 @@ function showInfo(key) {
       '<p>Credit earned out of the <b>planned hours</b> of all active LOs of the class: verified LO = full planned hours; others = logged hours capped at <b>' + R.credit_cap_pct + '%</b>.</p><p>Coverage = Σ credit ÷ Σ planned × 100. Red mark = share of term gone. Remedial hours do not count.</p>')],
     pace: [L('Pace व स्थिति', 'Pace & status'), L('<p>Pace = <b>उपयोगी घंटे</b> (हर LO के घंटे उसकी निर्धारित सीमा तक) ÷ (कुल निर्धारित घंटे × बीता सत्र-समय) × 100।</p><ul><li>🟢 समय पर: ≥ ' + R.pace_green + '%</li><li>🟡 थोड़ा पीछे: ' + R.pace_amber + '–' + R.pace_green + '%</li><li>🔴 बहुत पीछे: < ' + R.pace_amber + '%</li><li>⚪ सत्र शुरू नहीं</li></ul><p>सत्र-समय: राज्य की तिथियाँ ' + R.term_start_default + ' → ' + R.term_end_default + ' (Admin ऐप) – या VT ने कारण सहित कक्षा के लिए अपनी तिथि दी हो। <b>अनुमानित समाप्ति</b> = इसी रफ़्तार से पूरा पाठ्यक्रम कब पूरा होगा (5+ सत्र के बाद)।</p>',
       '<p>Pace = <b>useful hours</b> (each LO up to its planned hours) ÷ (total planned × share of term gone) × 100. 🟢 ≥ ' + R.pace_green + '% · 🟡 ' + R.pace_amber + '–' + R.pace_green + '% · 🔴 below.</p><p>Term: state dates ' + R.term_start_default + ' → ' + R.term_end_default + ' (Admin app) or the class\'s own dates given by the VT with a reason. <b>Projected finish</b> = when the course ends at the current speed (after 5+ sessions).</p>')],
-    lostatus: [L('LO स्थिति व सत्यापन', 'LO status & verification'), L('<ul><li><b>शुरू नहीं</b> · <b>शुरू हुआ</b> · <b>जारी</b></li><li><b>पूर्ण – असत्यापित</b>: VT ने पूरा चुना पर शर्त अधूरी (कारण दिखता है)</li><li><b>पूर्ण – सत्यापित</b>: कुल घंटे ≥ ' + R.verify_hours_pct + '%; प्रायोगिक LO में प्रैक्टिकल घंटे ≥ ' + R.verify_practical_pct + '%; थ्योरी व प्रायोगिक टिक ≥ ' + R.verify_tick_pct + '%</li></ul><p>इस ऐप में सत्र फ़ोटो नहीं है, इसलिए फ़ोटो की शर्त नहीं।</p>',
-      '<ul><li><b>Not started</b> · <b>Started</b> · <b>Going</b></li><li><b>Completed – unverified</b>: marked complete but a condition is missing</li><li><b>Completed – verified</b>: hours ≥ ' + R.verify_hours_pct + '%; practical LOs: practical hours ≥ ' + R.verify_practical_pct + '%; theory and practical ticks ≥ ' + R.verify_tick_pct + '%</li></ul><p>No session photo in this app, so no photo condition.</p>')],
+    lostatus: [L('LO स्थिति व सत्यापन', 'LO status & verification'), L('<ul><li><b>शुरू नहीं</b> · <b>शुरू हुआ</b> · <b>जारी</b></li><li><b>पूर्ण – असत्यापित</b>: अपने-आप पूरा (सभी टॉपिक टिक + घंटे पूरे) पर सत्यापन की कोई शर्त अधूरी</li><li><b>पूर्ण – सत्यापित</b>: कुल घंटे ≥ ' + R.verify_hours_pct + '%; प्रायोगिक LO में प्रैक्टिकल घंटे ≥ ' + R.verify_practical_pct + '%; थ्योरी व प्रायोगिक टिक ≥ ' + R.verify_tick_pct + '%</li></ul><p>इस ऐप में सत्र फ़ोटो नहीं है, इसलिए फ़ोटो की शर्त नहीं।</p>',
+      '<ul><li><b>Not started</b> · <b>Started</b> · <b>Going</b></li><li><b>Completed – unverified</b>: completed automatically (all topics/activities ticked + hours ≥ ' + R.verify_hours_pct + '%) but a verification condition is missing</li><li><b>Completed – verified</b>: hours ≥ ' + R.verify_hours_pct + '%; practical LOs: practical hours ≥ ' + R.verify_practical_pct + '%; theory and practical ticks ≥ ' + R.verify_tick_pct + '%</li></ul><p>No session photo in this app, so no photo condition.</p>')],
     thpr: [L('थ्योरी / प्रैक्टिकल', 'Theory / practical'), L('<p>हर पीरियड का प्रकार: थ्योरी = पूरा थ्योरी में, प्रैक्टिकल = पूरा प्रैक्टिकल में, आधा-आधा = आधा-आधा, उपचारात्मक = प्रगति में नहीं। हर LO के घंटे उसके निर्धारित थ्योरी/प्रैक्टिकल तक गिने जाते हैं। <b>प्रैक्टिकल हिस्सा</b> = प्रैक्टिकल ÷ (थ्योरी + प्रैक्टिकल); ' + R.practical_share_warn + '% (या पाठ्यक्रम का हिस्सा, जो कम हो) से कम = चेतावनी।</p>',
       '<p>Period type: theory = all theory, practical = all practical, half-half = half each, remedial = not progress. Each LO counts up to its planned theory/practical. <b>Practical share</b> = practical ÷ (theory + practical); below ' + R.practical_share_warn + '% (or the curriculum share, if lower) = warning.</p>')],
     attendance: [L('उपस्थिति व उपचारात्मक', 'Attendance & remedial'), L('<p>उपस्थिति % = Σ उपस्थित ÷ Σ नामांकित (जिन सत्रों में कक्षा हुई)। "कम उपस्थिति के दिन" = ' + R.attendance_warn_pct + '% से कम। <b>उपचारात्मक</b>: जिन पीरियड में VT ने "उपचारात्मक" चुना – सत्र की संख्या और हर बार VT द्वारा भरे गए छात्र (छात्र-बार; एक छात्र कई बार गिना जा सकता है)। इस ऐप में छात्रों के नाम नहीं हैं।</p>',
       '<p>Attendance % = Σ present ÷ Σ enrolled in held sessions. Low days = below ' + R.attendance_warn_pct + '%. <b>Remedial</b>: periods marked "Remedial" – number of sessions and the student count the VT entered each time (student-times; one student can be counted more than once). No student names in this app.</p>')],
-    checkin: [L('VT अनुपालन', 'VT compliance'), L('<p><b>Check-in %</b> = selfie + GPS check-in वाले दिन ÷ कार्य-दिवस (सोम–शनि) – VT के पहले उपयोग से आज तक। <b>छूटे दिन</b> = पिछले 7 कार्य-दिवस (बैक-डेट अवधि ' + R.backdate_days + ' दिन छोड़कर) जिनमें कोई एंट्री नहीं। <b>देर से</b> = शाम ' + R.late_hour + ' बजे के बाद या पिछली तारीख की एंट्री। टिप्पणी पर ' + R.comment_overdue_days + ' दिन में जवाब नहीं = "समय निकल गया"।</p>',
-      '<p><b>Check-in %</b> = days with a selfie + GPS check-in ÷ working days (Mon–Sat) since the VT started. <b>Missed days</b> = last 7 working days (after the ' + R.backdate_days + '-day back-date window) with no entry. <b>Late</b> = after ' + R.late_hour + ':00 or back-dated. No reply to a comment in ' + R.comment_overdue_days + ' days = overdue.</p>')],
+    checkin: [L('VT अनुपालन', 'VT compliance'), L('<p><b>Check-in %</b> = selfie + GPS check-in वाले दिन ÷ अपेक्षित कार्य-दिवस (Admin कैलेंडर; चालू महीना अनुपात में; खाली महीना = सोम–शनि) – VT के पहले उपयोग से आज तक। <b>छूटे दिन</b> = पिछले 7 कार्य-दिवस (बैक-डेट अवधि ' + R.backdate_days + ' दिन छोड़कर) जिनमें कोई एंट्री नहीं। <b>देर से</b> = शाम ' + R.late_hour + ' बजे के बाद या पिछली तारीख की एंट्री। टिप्पणी पर ' + R.comment_overdue_days + ' दिन में जवाब नहीं = "समय निकल गया"।</p>',
+      '<p><b>Check-in %</b> = days with a selfie + GPS check-in ÷ expected working days since the VT started – working days per month are set in the Admin app (current month pro-rata; a blank month counts Mon–Sat). <b>Missed days</b> = last 7 working days (after the ' + R.backdate_days + '-day back-date window) with no entry. <b>Late</b> = after ' + R.late_hour + ':00 or back-dated. No reply to a comment in ' + R.comment_overdue_days + ' days = overdue.</p>')],
     trend: [L('साप्ताहिक रुझान', 'Weekly trend'), L('<p>सप्ताह सोमवार से। घंटे = उस सप्ताह पढ़ाए थ्योरी + प्रैक्टिकल + उपचारात्मक। तय घंटे = हर कक्षा के पीरियड/सप्ताह × मिनट/पीरियड। उपस्थिति % = उपस्थित ÷ नामांकित।</p>', '<p>Weeks start Monday. Hours = theory + practical + remedial taught that week. Planned = periods/week × minutes/period of each class. Attendance % = present ÷ enrolled.</p>')],
     quality: [L('डेटा गुणवत्ता', 'Data quality'), L('<ul><li><b>दोहरी</b>: उसी कक्षा-तारीख की दूसरी एंट्री</li><li><b>देर से</b>: शाम ' + R.late_hour + ' के बाद/पिछली तारीख</li><li><b>Void</b>: VT ने रद्द की (कारण सहित)</li><li><b>GPS</b>: check-in सटीकता ' + R.gps_bad_m + ' मी. से खराब</li><li><b>Check-in समय</b>: ' + R.checkin_from + '–' + R.checkin_to + ' के बाहर</li><li><b>जल्दी पूर्ण</b>: LO पूर्ण पर घंटे ' + R.rush_pct + '% से कम</li><li><b>लंबा खिंचा</b>: घंटे ' + R.drag_pct + '% से अधिक</li><li><b>घंटे पूरे, स्थिति बाकी</b>: निर्धारित घंटे पूरे पर "पूरा" नहीं चुना</li><li><b>एंट्री नहीं</b>: ' + R.no_entry_days + '+ कार्य-दिवस से कोई एंट्री नहीं</li></ul>',
       '<ul><li><b>Duplicate</b>: second entry for the same class-date</li><li><b>Late</b>: after ' + R.late_hour + ':00 / back-dated</li><li><b>Void</b>: cancelled by the VT</li><li><b>GPS</b>: check-in accuracy worse than ' + R.gps_bad_m + ' m</li><li><b>Check-in time</b>: outside ' + R.checkin_from + '–' + R.checkin_to + '</li><li><b>Rushed</b> / <b>Dragging</b> LOs</li><li><b>Hours full, status pending</b></li><li><b>No entry</b> for ' + R.no_entry_days + '+ working days</li></ul>')],

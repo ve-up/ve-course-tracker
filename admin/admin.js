@@ -21,7 +21,9 @@ var ERR = { wrong: L('ID या पासवर्ड गलत है', 'Wrong 
 function api(action, body) {
   var p = Object.assign({ action: action }, body || {}); if (A.user) { p.auid = A.user.uid; p.atoken = A.token; }
   return fetch(CFG.API_URL, { method: 'POST', body: JSON.stringify(p), headers: { 'Content-Type': 'text/plain;charset=utf-8' } }).then(function (r) { return r.json(); })
-    .then(function (j) { if (j.error === 'auth' && action !== 'adminLogin') { logout(L('सत्र समाप्त – दोबारा लॉगिन करें', 'Session expired – log in again')); throw new Error('auth'); } return j; });
+    .then(function (j) { if (j.error === 'auth' && action !== 'adminLogin') { logout(L('सत्र समाप्त – दोबारा लॉगिन करें', 'Session expired – log in again')); throw new Error('auth'); }
+      if (j.ok && !READS.test(action) && action !== 'adminLogin') cacheClear();   // something changed – drop saved copies
+      return j; });
 }
 function fail(r) { toast((r && (ERR[r.error] || r.message || r.error)) || L('नेटवर्क त्रुटि', 'Network error'), 5000); }
 function render(html) { $('#main').innerHTML = html; }
@@ -47,7 +49,7 @@ function viewLogin(msg) {
 function pwModal(oldPw, forced, done) {
   modal('<h2>🔑 ' + (forced ? L('नया पासवर्ड बनाएँ', 'Set a new password') : L('पासवर्ड बदलें', 'Change password')) + '</h2>' + (forced ? '<p class="small">' + L('पहली बार लॉगिन – आगे बढ़ने से पहले अपना पासवर्ड बनाएँ।', 'First login – choose your own password to continue.') + '</p>' : '<label>' + L('पुराना पासवर्ड', 'Old password') + '</label><input id="pO" type="password">') +
     '<label>' + L('नया पासवर्ड (कम से कम 8, अक्षर व अंक)', 'New password (min 8, letters + digits)') + '</label><input id="pN" type="password"><label>' + L('दोबारा', 'Repeat') + '</label><input id="pN2" type="password">' +
-    '<div class="btns"><button class="btn ghost" id="pX">' + (forced ? L('लॉगआउट', 'Log out') : L('रद्द करें', 'Cancel')) + '</button><button class="btn" id="pOk">' + L('सहेजें', 'Save') + '</button></div>', function (b) {
+    '<div class="btns"><button class="btn ghost" id="pX">' + (forced ? L('लॉगआउट', 'Log out') : L('रद्द करें', 'Cancel')) + '</button><button class="btn" id="pOk">' + 'Submit' + '</button></div>', function (b) {
     $('#pX', b).onclick = function () { closeModal(); if (forced) logout(); };
     $('#pOk', b).onclick = function () {
       var n = $('#pN', b).value; if (n !== $('#pN2', b).value) return toast(L('दोनों पासवर्ड मेल नहीं खाते', 'Passwords do not match'));
@@ -57,16 +59,41 @@ function pwModal(oldPw, forced, done) {
   });
   if (forced) $('#modal').onclick = null;
 }
-function logout(msg) { sessionStorage.removeItem('vct_admin'); A.user = null; A.token = null; viewLogin(msg); }
+function logout(msg) { cacheClear(); sessionStorage.removeItem('vct_admin'); A.user = null; A.token = null; viewLogin(msg); }
+
+/* ---- v2.1 browser cache: show the saved copy at once, fetch fresh in the background ("updating…"); any change clears it; logout clears it ---- */
+var READS = /^(adminOverview|adminHealth|adminUsers|adminGetRules|adminGetLists|adminCurRoles|adminCurRole|adminCurVersions|adminTickets|adminLog|adminLoginLog|adminGetWorkdays|cmList|cmTargets)$/;
+var CK = 'vcta_c_', FRESH = {};
+function ckey(action, body) { return CK + (A.user ? A.user.uid : '') + '_' + action + '_' + JSON.stringify(body || {}); }
+function cacheClear() { FRESH = {}; try { Object.keys(localStorage).forEach(function (k) { if (k.indexOf(CK) === 0) localStorage.removeItem(k); }); } catch (e) {} }
+function upTag(on) { var t = $('#upTag'); if (!t) return; A.upN = Math.max(0, (A.upN || 0) + (on ? 1 : -1)); t.classList.toggle('hidden', !A.upN); }
+function capi(action, body) {
+  var k = ckey(action, body), saved = null, gen = A.gen;
+  try { saved = localStorage.getItem(k); } catch (e) {}
+  if (saved && FRESH[k] && Date.now() - FRESH[k] < 20000) return Promise.resolve(JSON.parse(saved));
+  if (saved) upTag(true);
+  var net = api(action, body).then(function (j) {
+    FRESH[k] = Date.now();
+    if (j && j.ok) { var str = JSON.stringify(j); try { localStorage.setItem(k, str); } catch (e) { cacheClear(); } if (saved && str !== saved && gen === A.gen) refreshPage(); }
+    return j;
+  }).finally(function () { if (saved) upTag(false); });
+  if (saved) { net.catch(function () {}); return Promise.resolve(JSON.parse(saved)); }
+  return net;
+}
+function refreshPage() {   // newer data came: redraw, unless the user is typing on this page or a window is open
+  if (A.dirty || !$('#modal').classList.contains('hidden')) { toast(L('नया डेटा आया – पेज दोबारा खोलें', 'Newer data – reopen the page'), 4000); return; }
+  clearTimeout(A._rf); A._rf = setTimeout(function () { var y = window.scrollY; go(A.page); setTimeout(function () { window.scrollTo(0, y); }, 50); }, 60);
+}
 
 /* ---------------- shell ---------------- */
-var PAGES = [['overview', '▦', 'सारांश|Overview'], ['users', '👥', 'यूज़र|Users'], ['rules', '⚖', 'नियम व सत्र तिथियाँ|Rules & term dates'], ['lists', '☰', 'सूचियाँ|Lists'], ['curriculum', '📚', 'पाठ्यक्रम|Curriculum'],
+var PAGES = [['overview', '▦', 'सारांश|Overview'], ['users', '👥', 'यूज़र|Users'], ['rules', '⚖', 'नियम व सत्र तिथियाँ|Rules & term dates'], ['workdays', '📅', 'कार्य-दिवस|Working days'], ['lists', '☰', 'सूचियाँ|Lists'], ['curriculum', '📚', 'पाठ्यक्रम|Curriculum'],
   ['tickets', '📝', 'शिकायत / सुझाव|Complaint / Suggestions'], ['comments', '💬', 'टिप्पणियाँ|Comments'], ['logs', '🧾', 'लॉग|Logs']];
 function LL(p) { p = p.split('|'); return L(p[0], p[1]); }
 function shell() {
   $('#logoutBtn').classList.remove('hidden'); $('#who').textContent = A.user.name + ' · Super Admin';
   var h = location.hash.slice(1); if (PAGES.some(function (p) { return p[0] === h; })) A.page = h;
-  render('<div class="anav" id="anav"></div><div id="page"></div>');
+  render('<div class="anav" id="anav"></div><span id="upTag" class="uptag hidden">⟳ ' + L('अपडेट हो रहा है…', 'Updating…') + '</span><div id="page"></div>');
+  $('#page').addEventListener('input', function () { A.dirty = true; });
   nav(); go(A.page);
 }
 function nav(counts) {
@@ -76,12 +103,12 @@ function nav(counts) {
   $$('#anav [data-p]').forEach(function (b) { b.onclick = function () { go(b.dataset.p); }; });
   $('#bPw').onclick = function () { pwModal('', false); };
 }
-function go(p) { A.page = p; location.hash = p; $$('#anav [data-p]').forEach(function (b) { b.classList.toggle('on', b.dataset.p === p); }); var pg = $('#page'); pg.innerHTML = '<div class="card muted">' + L('लोड हो रहा है…', 'Loading…') + '</div>'; PAGE[p](pg); }
+function go(p) { A.page = p; A.gen = (A.gen || 0) + 1; A.dirty = false; location.hash = p; $$('#anav [data-p]').forEach(function (b) { b.classList.toggle('on', b.dataset.p === p); }); var pg = $('#page'); pg.innerHTML = '<div class="card muted">' + L('लोड हो रहा है…', 'Loading…') + '</div>'; PAGE[p](pg); }
 var PAGE = {};
 
 /* ---------------- overview + health ---------------- */
 PAGE.overview = function (pg) {
-  Promise.all([api('adminOverview'), api('adminHealth')]).then(function (r) {
+  Promise.all([capi('adminOverview'), capi('adminHealth')]).then(function (r) {
     var o = r[0], h = r[1]; if (!o.ok) return fail(o); A.counts = o.counts; nav(o.counts);
     var c = o.counts, k = function (v, l, cls) { return '<div class="kpi ' + (cls || '') + '"><div class="v">' + v + '</div><div class="l">' + l + '</div></div>'; };
     pg.innerHTML = (!o.curSheet ? '<div class="alert err">⚠ ' + ERR.nocur + '</div>' : '') +
@@ -97,7 +124,7 @@ PAGE.overview = function (pg) {
 
 /* ---------------- users ---------------- */
 PAGE.users = function (pg) {
-  api('adminUsers').then(function (r) {
+  capi('adminUsers').then(function (r) {
     if (!r.ok) return fail(r); A.users = r;
     var q = A.uq || '';
     pg.innerHTML = '<div class="card"><div class="row between"><h2 style="margin:0">' + L('VT खाते', 'VT accounts') + ' (' + r.vts.length + ')</h2><span><button class="btn teal sm" id="uAddVt">＋ VT</button> <button class="btn ghost sm" id="uBulk">⇪ ' + L('कई एक साथ', 'Bulk') + '</button></span></div>' +
@@ -125,7 +152,7 @@ function userModal(kind, u) {
     '<label>' + (u ? L('नया पासवर्ड (खाली = वही रहेगा)', 'New password (blank = keep)') : L('पासवर्ड', 'Password')) + '</label><input id="mP" type="text" placeholder="' + (isA ? '8+' : '6+') + L(' अक्षर', ' chars') + '">' +
     '<label class="tick"><input type="checkbox" id="mA"' + (row.active !== false ? ' checked' : '') + '> ' + L('सक्रिय', 'Active') + '</label>' +
     (u ? '<div class="share-row">' + (u.locked ? '<button class="btn ghost sm" id="mUnl">🔓 ' + L('लॉक खोलें', 'Unlock') + '</button>' : '') + (!isA ? '<button class="btn ghost sm" id="mOut">⎋ ' + L('सभी फ़ोन से लॉगआउट', 'Log out all phones') + '</button>' : '') + '</div>' : '') +
-    '<div class="btns"><button class="btn ghost" id="mX">' + L('रद्द करें', 'Cancel') + '</button><button class="btn" id="mOk">' + L('सहेजें', 'Save') + '</button></div>', function (b) {
+    '<div class="btns"><button class="btn ghost" id="mX">' + L('रद्द करें', 'Cancel') + '</button><button class="btn" id="mOk">' + 'Submit' + '</button></div>', function (b) {
     $('#mX', b).onclick = closeModal;
     var un = $('#mUnl', b); if (un) un.onclick = function () { api('adminUnlock', { kind: isA ? 'admin' : 'vt', uid2: u.uid }).then(function (r) { if (!r.ok) return fail(r); toast('✓'); closeModal(); go('users'); }); };
     var lo = $('#mOut', b); if (lo) lo.onclick = function () { api('adminVtLogoutAll', { uid2: u.uid }).then(function (r) { if (!r.ok) return fail(r); toast(L('सभी फ़ोन से लॉगआउट ✓ – फ़ोन का डेटा सुरक्षित', 'Logged out from all phones ✓ – phone data is kept')); closeModal(); go('users'); }); };
@@ -133,7 +160,7 @@ function userModal(kind, u) {
       var mob = $('#mM', b).value.trim(); if (mob && !/^[6-9]\d{9}$/.test(mob)) return toast(L('मोबाइल 10 अंक, 6-9 से शुरू', 'Mobile: 10 digits starting 6-9'));
       var r2 = { uid: $('#mU', b).value.trim(), name: $('#mN', b).value.trim(), mobile: mob, active: $('#mA', b).checked };
       if (isA) { r2.email = $('#mE', b).value.trim(); r2.role = $('#mR', b).value; r2.scope = $('#mS', b).value.trim(); }
-      api('adminSaveUser', { kind: kind, row: r2, newPassword: $('#mP', b).value.trim() }).then(function (r) { if (!r.ok) return fail(r); toast(L('सहेजा ✓', 'Saved ✓')); closeModal(); go('users'); });
+      api('adminSaveUser', { kind: kind, row: r2, newPassword: $('#mP', b).value.trim() }).then(function (r) { if (!r.ok) return fail(r); toast(L('जमा ✓', 'Submitted ✓')); closeModal(); go('users'); });
     };
   });
 }
@@ -161,17 +188,17 @@ function bulkModal() {
 
 /* ---------------- rules (incl. state term dates) ---------------- */
 PAGE.rules = function (pg) {
-  api('adminGetRules').then(function (r) {
+  capi('adminGetRules').then(function (r) {
     if (!r.ok) return fail(r);
     var groups = {}; r.defs.forEach(function (d) { (groups[d[5]] = groups[d[5]] || []).push(d); });
     var order = ['सत्र'].concat(Object.keys(groups).filter(function (g) { return g !== 'सत्र'; }));
-    pg.innerHTML = '<div class="alert">' + L('बदलाव सहेजते ही सभी VT के फ़ोन अगली बार इंटरनेट पर नए नियम ले लेते हैं; डैशबोर्ड अगली गणना में। हर बदलाव लॉग में दर्ज होता है।', 'Saved changes reach every VT phone on its next online open, and the dashboard on its next calculation. Every change is logged.') + '</div>' +
+    pg.innerHTML = '<div class="alert">' + L('Submit करते ही सभी VT के फ़ोन अगली बार इंटरनेट पर नए नियम ले लेते हैं; डैशबोर्ड अगली गणना में। हर बदलाव लॉग में दर्ज होता है।', 'Saved changes reach every VT phone on its next online open, and the dashboard on its next calculation. Every change is logged.') + '</div>' +
       order.map(function (g) {
         return '<div class="card"><h2>' + esc(g) + (g === 'सत्र' ? ' – ' + L('राज्य सत्र तिथियाँ (Pace के लिए)', 'state term dates (for pace)') : '') + '</h2>' + groups[g].map(function (d) {
           var v = r.values[d[0]], inp = d[2] === 'number' ? '<input type="number" data-k="' + d[0] + '" value="' + esc(v) + '" min="' + d[3] + '" max="' + d[4] + '">' : d[2] === 'bool' ? '<select data-k="' + d[0] + '">' + opt('true', L('हाँ', 'Yes'), String(v)) + opt('false', L('नहीं', 'No'), String(v)) + '</select>' : '<input data-k="' + d[0] + '" value="' + esc(v) + '"' + (/^term_/.test(d[0]) ? ' placeholder="MM-DD"' : /^checkin_/.test(d[0]) ? ' placeholder="HH:MM"' : '') + '>';
           return '<div class="rule" data-row="' + d[0] + '"><div><b class="small">' + esc(d[6]) + '</b>' + (d[7] ? '<div class="d">' + esc(d[7]) + '</div>' : '') + '</div>' + inp + '<div class="d def">' + L('डिफ़ॉल्ट: ', 'Default: ') + esc(d[1]) + '</div></div>';
         }).join('') + '</div>';
-      }).join('') + '<div class="sticky-act"><button class="btn block" id="rSave">' + L('बदलाव सहेजें', 'Save changes') + '</button></div>';
+      }).join('') + '<div class="sticky-act"><button class="btn block" id="rSave">' + 'Submit' + '</button></div>';
     $$('[data-k]').forEach(function (i) { i.oninput = i.onchange = function () { i.closest('.rule').classList.toggle('changed', String(i.value) !== String(r.values[i.dataset.k])); }; });
     $('#rSave').onclick = function () {
       var vals = {}; $$('[data-k]').forEach(function (i) { if (String(i.value) !== String(r.values[i.dataset.k])) vals[i.dataset.k] = i.value === 'true' ? true : i.value === 'false' ? false : i.value; });
@@ -181,20 +208,42 @@ PAGE.rules = function (pg) {
   });
 };
 
+/* ---------------- v2.1 working days per month ---------------- */
+var MONTHS = ['जनवरी|January', 'फ़रवरी|February', 'मार्च|March', 'अप्रैल|April', 'मई|May', 'जून|June', 'जुलाई|July', 'अगस्त|August', 'सितंबर|September', 'अक्टूबर|October', 'नवंबर|November', 'दिसंबर|December'];
+PAGE.workdays = function (pg) {
+  var y = A.wdYear || new Date().getFullYear();
+  capi('adminGetWorkdays', { year: y }).then(function (r) {
+    if (!r.ok) return fail(r);
+    var mon = function (i) { var d = new Date(y, i + 1, 0).getDate(); return '<div class="rule"><div><b class="small">' + esc(LL(MONTHS[i])) + ' ' + y + '</b><div class="d">' + d + L(' दिन', ' days') + '</div></div><input type="number" data-m="' + i + '" min="0" max="' + d + '" value="' + esc(r.months[i]) + '" placeholder="' + L('सोम–शनि', 'Mon–Sat') + '"><div class="d def"></div></div>'; };
+    pg.innerHTML = '<div class="alert">' + L('हर महीने के कार्य-दिवस भरें (अवकाश, परीक्षा आदि घटाकर)। VT ऐप और डैशबोर्ड Check-in % और छूटे दिन इसी से गिनते हैं; चालू महीने में अब तक के दिनों के अनुपात में (जैसे 22 दिन, 4 तारीख → 22 × 4/31 ≈ 3)। खाली महीना = सोम–शनि गिने जाते हैं।', 'Enter working days for each month (after holidays, exams etc.). The VT app and dashboard use them for check-in % and missed days; the current month counts pro-rata (e.g. 22 days on the 4th → 22 × 4/31 ≈ 3). Blank month = Mon–Sat are counted.') + '</div>' +
+      '<div class="card"><div class="row between"><h2 style="margin:0">' + L('कार्य-दिवस', 'Working days') + '</h2><span><button class="btn ghost sm" id="wPrev">‹ ' + (y - 1) + '</button> <b>' + y + '</b> <button class="btn ghost sm" id="wNext">' + (y + 1) + ' ›</button></span></div>' +
+      '<div style="margin-top:8px">' + MONTHS.map(function (m, i) { return mon(i); }).join('') + '</div><p class="small" id="wTot"></p></div>' +
+      '<div class="sticky-act"><button class="btn block" id="wSave">Submit</button></div>';
+    var tot = function () { var t = 0; $$('[data-m]').forEach(function (i) { t += Number(i.value) || 0; }); $('#wTot').textContent = L('साल के कुल कार्य-दिवस (भरे गए महीने): ', 'Total working days (filled months): ') + t; };
+    $$('[data-m]').forEach(function (i) { i.oninput = function () { i.closest('.rule').classList.toggle('changed', String(i.value) !== String(r.months[i.dataset.m])); tot(); }; }); tot();
+    $('#wPrev').onclick = function () { A.wdYear = y - 1; go('workdays'); }; $('#wNext').onclick = function () { A.wdYear = y + 1; go('workdays'); };
+    $('#wSave').onclick = function () {
+      var ms = $$('[data-m]').map(function (i) { return i.value === '' ? '' : Number(i.value); }), bad = ms.some(function (v, i) { return v !== '' && (v < 0 || v > new Date(y, i + 1, 0).getDate()); });
+      if (bad) return toast(L('दिन 0 से महीने के दिनों तक हों', 'Days must be 0 up to the days in the month'), 4000);
+      api('adminSaveWorkdays', { year: y, months: ms }).then(function (x) { if (!x.ok) return fail(x); toast(L('जमा ✓ – फ़ोन अगली sync पर ले लेंगे', 'Submitted ✓ – phones take it at next sync')); go('workdays'); });
+    };
+  });
+};
+
 /* ---------------- lists ---------------- */
 PAGE.lists = function (pg) {
-  api('adminGetLists').then(function (r) {
+  capi('adminGetLists').then(function (r) {
     if (!r.ok) return fail(r);
     pg.innerHTML = Object.keys(r.names).map(function (n) {
       return '<div class="card" data-list="' + n + '"><h2>' + esc(r.names[n]) + '</h2><div class="tw"><table class="tbl"><tr><th>Code</th><th>हिंदी</th><th>English</th><th>' + L('सक्रिय', 'Active') + '</th></tr>' +
         (r.lists[n] || []).map(function (x) { return '<tr><td><input value="' + esc(x.code) + '" data-c disabled></td><td><input value="' + esc(x.hi) + '" data-h></td><td><input value="' + esc(x.en) + '" data-e></td><td><input type="checkbox" data-a' + (x.active ? ' checked' : '') + ' style="width:auto;min-height:0"></td></tr>'; }).join('') +
-        '</table></div><div class="share-row"><button class="btn ghost sm" data-addrow>＋ ' + L('पंक्ति', 'Row') + '</button><button class="btn sm" data-save>' + L('सहेजें', 'Save') + '</button></div></div>';
+        '</table></div><div class="share-row"><button class="btn ghost sm" data-addrow>＋ ' + L('पंक्ति', 'Row') + '</button><button class="btn sm" data-save>' + 'Submit' + '</button></div></div>';
     }).join('') + '<p class="tiny muted">' + L('Code सहेजने के बाद नहीं बदलता (पुरानी एंट्री उसी से जुड़ी रहती हैं); हटाने के बजाय "सक्रिय" हटाएँ।', 'A code cannot change after saving (old entries use it); untick "Active" instead of deleting.') + '</p>';
     $$('[data-list]').forEach(function (c) {
       $('[data-addrow]', c).onclick = function () { $('table', c).insertAdjacentHTML('beforeend', '<tr><td><input data-c placeholder="Code"></td><td><input data-h></td><td><input data-e></td><td><input type="checkbox" data-a checked style="width:auto;min-height:0"></td></tr>'); };
       $('[data-save]', c).onclick = function () {
         var items = $$('tr', c).slice(1).map(function (tr) { return { code: $('[data-c]', tr).value.trim(), hi: $('[data-h]', tr).value.trim(), en: $('[data-e]', tr).value.trim(), active: $('[data-a]', tr).checked }; }).filter(function (x) { return x.code && x.hi; });
-        api('adminSaveList', { list: c.dataset.list, items: items }).then(function (x) { if (!x.ok) return fail(x); toast(L('सहेजा ✓', 'Saved ✓')); go('lists'); });
+        api('adminSaveList', { list: c.dataset.list, items: items }).then(function (x) { if (!x.ok) return fail(x); toast(L('जमा ✓', 'Submitted ✓')); go('lists'); });
       };
     });
   });
@@ -202,7 +251,7 @@ PAGE.lists = function (pg) {
 
 /* ---------------- curriculum master ---------------- */
 PAGE.curriculum = function (pg) {
-  api('adminCurRoles').then(function (r) {
+  capi('adminCurRoles').then(function (r) {
     if (!r.ok) { pg.innerHTML = '<div class="card alert err">' + esc(ERR[r.error] || r.error) + '</div>'; return; }
     A.roles = r.jobroles; var code = A.curCode || r.jobroles[0].code;
     pg.innerHTML = '<div class="card"><div class="row between" style="flex-wrap:wrap;gap:8px"><select id="cRole" style="max-width:420px">' + r.jobroles.map(function (j) { return opt(j.code, j.name + ' (' + j.code + ') · ' + j.los + ' LO' + (j.active ? '' : ' · ✕'), code); }).join('') + '</select>' +
@@ -217,7 +266,7 @@ PAGE.curriculum = function (pg) {
 };
 function loadRole(code) {
   var box = $('#cBody'); box.innerHTML = '<div class="card muted">' + L('लोड हो रहा है…', 'Loading…') + '</div>';
-  api('adminCurRole', { code: code }).then(function (r) {
+  capi('adminCurRole', { code: code }).then(function (r) {
     if (!r.ok || !r.cur) { box.innerHTML = '<div class="card">—</div>'; return; }
     A.cur = r.cur; var cls = A.curCls || '', q = A.curQ || '';
     var classes = {}; r.cur.los.forEach(function (l) { classes[l.c] = 1; });
@@ -241,7 +290,7 @@ function loModal(l, code) {
     '<label class="tick"><input type="checkbox" id="lHasPr"' + (x.pr ? ' checked' : '') + '> ' + L('प्रायोगिक LO', 'Has practical') + '</label>' +
     '<label>' + L('थ्योरी टॉपिक (हर पंक्ति एक)', 'Theory topics (one per line)') + '</label><textarea id="lTt" class="big">' + esc(x.tt.join('\n')) + '</textarea><label>' + L('प्रायोगिक गतिविधियाँ (हर पंक्ति एक)', 'Practical activities (one per line)') + '</label><textarea id="lPa" class="big">' + esc(x.pa.join('\n')) + '</textarea>' +
     '<label class="tick"><input type="checkbox" id="lAct"' + (x.active !== false ? ' checked' : '') + '> ' + L('सक्रिय', 'Active') + '</label>' +
-    '<div class="btns"><button class="btn ghost" id="lX">' + L('रद्द करें', 'Cancel') + '</button><button class="btn" id="lOk">' + L('सहेजें', 'Save') + '</button></div>', function (b) {
+    '<div class="btns"><button class="btn ghost" id="lX">' + L('रद्द करें', 'Cancel') + '</button><button class="btn" id="lOk">' + 'Submit' + '</button></div>', function (b) {
     $('#lX', b).onclick = closeModal;
     $('#lOk', b).onclick = function () {
       var lines = function (id) { return $(id, b).value.split(/\n/).map(function (s) { return s.trim(); }).filter(Boolean); };
@@ -249,20 +298,20 @@ function loModal(l, code) {
         ph: $('#lPh', b).value, th: $('#lTh', b).value, prh: $('#lPr', b).value, pr: $('#lHasPr', b).checked, tt: lines('#lTt'), pa: lines('#lPa'), active: $('#lAct', b).checked };
       if (!row.c || !row.u || !row.n || !row.s) return toast(L('कक्षा, इकाई, LO नं. और LO लिखें', 'Fill class, unit, LO no. and LO'));
       if (Number(row.ph) < 0 || Number(row.th) < 0 || Number(row.prh) < 0) return toast(ERR.hours);
-      api('adminCurSave', { kind: 'lo', row: row }).then(function (r) { if (!r.ok) return fail(r); toast(L('सहेजा ✓ ', 'Saved ✓ ') + r.id); closeModal(); loadRole(code); });
+      api('adminCurSave', { kind: 'lo', row: row }).then(function (r) { if (!r.ok) return fail(r); toast(L('जमा ✓ ', 'Submitted ✓ ') + r.id); closeModal(); loadRole(code); });
     };
   });
 }
 function roleModal(j) {
   modal('<h2>' + esc(j.code) + '</h2><label>' + L('जॉब रोल', 'Job role') + '</label><input id="jN" value="' + esc(j.name) + '"><label>' + L('सेक्टर', 'Sector') + '</label><input id="jS" value="' + esc(j.sector) + '"><label>QP</label><input id="jQ" value="' + esc(j.qp) + '"><label>' + L('पाठ्यक्रम वर्ष', 'Curriculum year') + '</label><input id="jY" value="' + esc(j.year) + '">' +
     '<label>' + L('कक्षाएँ (जैसे 9,10)', 'Classes (e.g. 9,10)') + '</label><input id="jC" value="' + esc(j.classes.join(',')) + '"><label class="tick"><input type="checkbox" id="jA"' + (j.active ? ' checked' : '') + '> ' + L('सक्रिय', 'Active') + '</label>' +
-    '<div class="btns"><button class="btn ghost" id="jX">' + L('रद्द करें', 'Cancel') + '</button><button class="btn" id="jOk">' + L('सहेजें', 'Save') + '</button></div>', function (b) {
+    '<div class="btns"><button class="btn ghost" id="jX">' + L('रद्द करें', 'Cancel') + '</button><button class="btn" id="jOk">' + 'Submit' + '</button></div>', function (b) {
     $('#jX', b).onclick = closeModal;
     $('#jOk', b).onclick = function () { api('adminCurSave', { kind: 'role', row: { code: j.code, name: $('#jN', b).value.trim(), sector: $('#jS', b).value.trim(), qp: $('#jQ', b).value.trim(), year: $('#jY', b).value.trim(), classes: $('#jC', b).value.split(',').map(Number).filter(Boolean), active: $('#jA', b).checked } }).then(function (r) { if (!r.ok) return fail(r); toast('✓'); closeModal(); go('curriculum'); }); };
   });
 }
 function versionsModal() {
-  api('adminCurVersions').then(function (r) {
+  capi('adminCurVersions').then(function (r) {
     modal('<h2>🕘 ' + L('पाठ्यक्रम संस्करण', 'Curriculum versions') + '</h2><p class="small">' + L('हर एक पूरी शीट की कॉपी है। वापस लाने से पहले अभी वाली की भी कॉपी बनती है।', 'Each is a full copy of the sheet. Restoring first saves a copy of the current one.') + '</p>' +
       '<label>' + L('अभी एक कॉपी बनाएँ – नोट', 'Save a copy now – note') + '</label><div class="row" style="gap:8px"><input id="vN"><button class="btn sm" id="vSave">' + L('बनाएँ', 'Save') + '</button></div>' +
       '<div class="tw" style="margin-top:10px"><table class="tbl"><tr><th>' + L('कब', 'When') + '</th><th>' + L('किसने', 'By') + '</th><th>' + L('नोट', 'Note') + '</th><th></th></tr>' + (r.rows || []).map(function (x) { return '<tr><td class="small">' + esc(x[0]) + '</td><td>' + esc(x[1]) + '</td><td class="small">' + esc(x[2]) + '</td><td><a href="' + esc(x[3]) + '" target="_blank" rel="noopener">↗</a> <button class="btn ghost sm" data-rs="' + esc(x[4]) + '">' + L('वापस लाएँ', 'Restore') + '</button></td></tr>'; }).join('') + '</table></div>' +
@@ -277,7 +326,7 @@ function versionsModal() {
 /* ---------------- complaint / suggestions ---------------- */
 var TK_ST = { Open: 'खुली|Open', Answered: 'जवाब दिया|Answered', Closed: 'बंद|Closed' };
 PAGE.tickets = function (pg) {
-  api('adminTickets').then(function (r) {
+  capi('adminTickets').then(function (r) {
     if (!r.ok) return fail(r); A.tickets = r.tickets;
     var f = A.tf || 'Open', q = (A.tq || '').toLowerCase(), cnt = { all: r.tickets.length, Open: 0, Answered: 0, Closed: 0 };
     r.tickets.forEach(function (t) { cnt[t.status] = (cnt[t.status] || 0) + 1; });
@@ -326,7 +375,7 @@ PAGE.logs = function (pg) {
   var kind = A.logKind || 'change';
   pg.innerHTML = '<div class="card"><div class="row" style="gap:6px"><button class="chip' + (kind === 'change' ? ' on' : '') + '" data-lk="change">' + L('बदलाव लॉग', 'Change log') + '</button><button class="chip' + (kind === 'login' ? ' on' : '') + '" data-lk="login">' + L('लॉगिन लॉग', 'Login log') + '</button></div></div><div id="lBox" class="card muted">…</div>';
   $$('[data-lk]').forEach(function (b) { b.onclick = function () { A.logKind = b.dataset.lk; PAGE.logs(pg); }; });
-  api(kind === 'change' ? 'adminLog' : 'adminLoginLog', { limit: 500 }).then(function (r) {
+  capi(kind === 'change' ? 'adminLog' : 'adminLoginLog', { limit: 500 }).then(function (r) {
     var head = kind === 'change' ? [L('समय', 'Time'), 'User', L('स्रोत', 'Source'), L('क्षेत्र', 'Area'), 'Item', L('फ़ील्ड', 'Field'), L('पुराना', 'Old'), L('नया', 'New')] : [L('समय', 'Time'), 'App', 'User', L('भूमिका', 'Role'), L('परिणाम', 'Result'), L('विवरण', 'Detail')];
     $('#lBox').className = 'card'; $('#lBox').innerHTML = '<div class="tw"><table class="tbl"><tr>' + head.map(function (h) { return '<th>' + esc(h) + '</th>'; }).join('') + '</tr>' + (r.rows || []).map(function (x) { return '<tr>' + x.map(function (v) { return '<td class="small">' + esc(v) + '</td>'; }).join('') + '</tr>'; }).join('') + '</table></div>';
   });

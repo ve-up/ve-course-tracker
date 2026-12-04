@@ -72,7 +72,9 @@ function kpLoEngine(los, sessions, R, rosterOn) {
     var x = m[id], lo = x.lo, pl = x.plan, P = pl.ph, nt = (lo.tt || []).length, np = (lo.pa || []).length, tT = 0, tP = 0;
     Object.keys(x.ticks).forEach(function (k) { var t = k.split('|')[1]; if (t === 't') tT++; else if (t === 'p') tP++; });
     x.tickT = nt ? Math.min(1, tT / nt) : 1; x.tickP = np ? Math.min(1, tP / np) : 1; x.noItems = !nt && !np;
-    x.claimed = x.last === 'Completed';
+    // VCT v2.1: R.auto_complete – no "LO complete" button; an LO is complete once every theory topic and practical activity
+    // has been ticked at least once and its hours reach the verification hours rule. Otherwise the VT's own "Completed" status (KP).
+    x.claimed = R.auto_complete ? (x.n > 0 && x.tickT >= 1 && x.tickP >= 1 && x.A >= vh * P - 1e-9) : x.last === 'Completed';
     var w = [];
     if (x.claimed) {
       if (x.A < vh * P) w.push('h');
@@ -90,7 +92,8 @@ function kpLoEngine(los, sessions, R, rosterOn) {
     x.thPct = pl.th > 0.05 ? Math.round(x.thU / pl.th * 100) : null; x.prPct = pl.pr > 0.05 ? Math.round(x.prU / pl.pr * 100) : null;
     x.ratio = P ? x.A / P : 0;
     x.rush = x.claimed && x.ratio < R.rush_pct / 100; x.drag = x.ratio > R.drag_pct / 100;
-    x.full = !x.claimed && x.n > 0 && x.A >= P;                         // planned hours done but not marked complete
+    x.full = !x.claimed && x.n > 0 && x.A >= P;                         // planned hours done but not complete (auto: topics still un-ticked)
+    if (R.auto_complete) { x.leftT = Math.max(0, nt - Math.round(x.tickT * nt)); x.leftP = Math.max(0, np - Math.round(x.tickP * np)); x.hoursLeft = Math.max(0, vh * P - x.A); }
   });
   return { map: m, order: order, other: other };
 }

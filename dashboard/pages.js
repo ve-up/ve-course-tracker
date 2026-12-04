@@ -16,10 +16,16 @@ PAGE_FN.summary = function (c) {
     kpi(a.held, L('सत्र हुए', 'Sessions held'), L('नहीं हुए ', 'not held ') + a.notHeld, '', 'notheld') +
     kpi(a.att === null ? '—' : a.att + '%', L('औसत उपस्थिति', 'Avg attendance'), a.lowDays + L(' कम-उपस्थिति दिन', ' low-attendance days'), 'gold', 'attendance', a.att || 0) +
     kpi(a.remS, L('उपचारात्मक सत्र', 'Remedial sessions'), a.remN + L(' छात्र-बार', ' student-times'), 'purple', 'attendance') +
-    kpi(ck + '%', L('Check-in अनुपालन', 'Check-in compliance'), L('VT औसत (सोम–शनि)', 'VT average (Mon–Sat)'), ck >= 80 ? 'teal' : 'red', 'checkin', ck) +
+    kpi(ck + '%', L('Check-in अनुपालन', 'Check-in compliance'), L('VT औसत (Admin कैलेंडर)', 'VT average (Admin calendar)'), ck >= 80 ? 'teal' : 'red', 'checkin', ck) +
     kpi(openC, L('खुली टिप्पणियाँ', 'Open comments'), overC ? '<span class="flag">' + overC + L(' समय निकल गया', ' overdue') + '</span>' : '', overC ? 'red' : '') + '</div>' +
+    card('cCum', L('कुल इकाई / LO स्थिति (संख्या व %)', 'Cumulative unit / LO status (count & %)'), 'lostatus') +
     '<div class="grid g2">' + card('cCov', L('कवरेज व Pace – समूह-वार', 'Coverage & pace by group'), 'pace', '<select id="sumBy" style="width:auto;min-height:30px">' + [['district', L('ज़िला', 'District')], ['vtp', 'VTP'], ['jrName', L('जॉब रोल', 'Job role')], ['school', L('स्कूल', 'School')]].map(function (x) { return opt(x[0], x[1], A.sub.sumBy || 'district'); }).join('') + '</select>') +
     card('cLo', L('LO स्थिति – जॉब रोल-वार', 'LO status by job role'), 'lostatus') + card('cSt', L('कक्षाओं की स्थिति', 'Class status'), 'pace') + card('cNh', L('सत्र न होने के कारण', 'Reasons not held'), 'notheld') + '</div>';
+  var us = { n: 0, s: 0, g: 0, c: 0, v: 0 }; S.forEach(function (x) { unitsOf(x).forEach(function (u) { us[u.status]++; }); });
+  var uT = us.n + us.s + us.g + us.c + us.v, lo = { n: a.nn, s: a.s, g: a.g, c: a.c, v: a.v };
+  var cards = function (o, tot, what) { return '<div class="small" style="margin:6px 0 4px"><b>' + what + '</b> · ' + L('कुल ', 'total ') + tot + '</div><div class="stcards">' + ['n', 's', 'g', 'c', 'v'].map(function (k) { return '<div class="sc ' + k + '"><b>' + o[k] + '</b><span>' + esc(LL(LV[k])) + ' · ' + (tot ? Math.round(o[k] / tot * 100) : 0) + '%</span></div>'; }).join('') + '</div>'; };
+  body('cCum').innerHTML = cards(us, uT, L('इकाइयाँ (हर कक्षा की)', 'Units (per class)')) + cards(lo, a.loTotal, L('LO (हर कक्षा के)', 'LOs (per class)')) +
+    '<p class="tiny muted">' + L('इकाई: सभी LO शुरू नहीं = शुरू नहीं; सभी सत्यापित = सत्यापित; सभी पूर्ण (कुछ असत्यापित) = पूर्ण-असत्यापित; कोई LO जारी/पूर्ण = जारी; बाकी = शुरू हुआ।', 'Unit: all LOs not started = not started; all verified = verified; all complete (some unverified) = complete-unverified; any LO going/complete = going; else started.') + '</p>';
   var by = A.sub.sumBy || 'district', g = groupBy(S, function (s) { return s[by]; }), keys = Object.keys(g).sort();
   chart(body('cCov'), 'cov', { type: 'bar', data: { labels: keys, datasets: [{ label: L('कवरेज %', 'Coverage %'), data: keys.map(function (k) { return agg(g[k]).cov; }), backgroundColor: COL.teal }, { label: 'Pace %', data: keys.map(function (k) { return agg(g[k]).pace; }), backgroundColor: COL.gold }] }, options: { scales: { y: { beginAtZero: true } } } });
   var gj = groupBy(S, function (s) { return s.jrName; }), kj = Object.keys(gj).sort();
@@ -52,12 +58,23 @@ PAGE_FN.classes = function (c) {
     { l: L('अंतिम', 'Last'), v: function (s) { return s.lastDate; }, h: function (s) { return fmtD(s.lastDate); } }
   ], SEC(), { key: function (s) { return s.id; }, sort: 3, dir: 1, expand: expandClass });
 };
+/* theory / practical bar: done hours (capped at plan) vs planned; "—" when the curriculum has none */
+function tpBar(k, done, plan) {
+  var lab = k === 't' ? L('थ्यो', 'Th') : L('प्रै', 'Pr');
+  if (!(plan > 0.05)) return '<div class="tpb"><span>' + lab + '</span><span class="tiny muted">—</span></div>';
+  var d = Math.min(Number(done) || 0, plan), p = Math.round(d / plan * 100);
+  return '<div class="tpb"><span>' + lab + '</span><div class="bar ' + (k === 't' ? 'bt' : 'bp') + '"><i style="width:' + p + '%"></i></div><span class="tiny">' + r1(d) + '/' + r1(plan) + ' · ' + p + '%</span></div>';
+}
 function expandClass(td, s) {
   var units = unitsOf(s);
   td.innerHTML = '<div class="small" style="margin-bottom:6px">' + L('सत्र तिथियाँ: ', 'Term: ') + fmtD(s.termStart) + ' → ' + fmtD(s.termEnd) + (s.termOwn ? ' <b>(' + L('कक्षा की अपनी', 'own') + ': ' + esc(s.termReason) + ')</b>' : '') + ' · ' + L('नामांकन ', 'Enrolled ') + (s.enB + s.enG) + ' (' + L('बा ', 'B ') + s.enB + ' / ' + L('बालि ', 'G ') + s.enG + ') · ' + s.ppw + L(' पीरियड/सप्ताह × ', ' periods/week × ') + s.mpp + L(' मि.', ' min') + ' · ' + L('उपचारात्मक ', 'remedial ') + s.remSessions + '/' + s.remStudents + '</div>' +
+    '<div class="thpr-legend tiny"><span><i class="bt"></i>' + L('थ्योरी', 'Theory') + '</span><span><i class="bp"></i>' + L('प्रैक्टिकल', 'Practical') + '</span><span class="muted">' + L('इकाई पर टैप करें → LO-वार स्थिति', 'Tap a unit → LO-wise status') + '</span></div>' +
     units.map(function (u) {
-      return '<details class="u"><summary class="unitrow"><span>' + u.part + '-' + u.u + '</span><span>' + esc(u.name) + '</span><span><div class="bar" style="margin:0"><i style="width:' + u.pct + '%"></i></div>' + u.pct + '% · ' + L('थ्यो ', 'th ') + pctTxt(u.thPct) + ' · ' + L('प्रै ', 'pr ') + pctTxt(u.prPct) + '</span><span>' + lvPill(u.status) + '</span></summary>' +
-        u.los.map(function (r) { var l = A.data.los[r[1]]; return '<div class="lo-mini"><span>' + esc(loShortName(r[1])) + '</span><span>' + esc(LANG === 'hi' && l[5] ? l[5] : l[4]) + (r[5] && r[2] === 'c' ? '<div class="tiny flag">' + esc(whyText(r[5])) + '</div>' : '') + (r[10] ? '<div class="tiny flag">' + esc({ rush: L('जल्दी पूर्ण', 'rushed'), drag: L('लंबा खिंचा', 'dragging'), full: L('घंटे पूरे, स्थिति बाकी', 'hours full, status pending') }[r[10]]) + '</div>' : '') + '</span><span>' + lvPill(r[2]) + '<div class="tiny muted">' + r[3] + '/' + l[6] + L(' घं. · ', ' h · ') + r[8] + L(' सत्र', ' sess.') + (r[9] ? ' · ' + fmtD(r[9]) : '') + '</div></span><span class="num">' + r[4] + '%</span></div>'; }).join('') + '</details>';
+      return '<details class="u"><summary class="unitrow2"><span class="caret">▸</span><span><b>' + u.part + '-' + u.u + '</b> ' + esc(u.name) + '<div class="tiny muted">' + u.los.length + ' LO · ✓' + u.st.v + ' ◉' + u.st.c + ' ◑' + (u.st.g + u.st.s) + ' ○' + u.st.n + '</div></span>' +
+        '<span>' + tpBar('t', u.thU, u.th) + tpBar('p', u.prU, u.pr) + '</span><span class="num">' + u.pct + '%</span><span>' + lvPill(u.status) + '</span></summary><div class="lo-list">' +
+        u.los.map(function (r) { var l = A.data.los[r[1]]; return '<div class="lo-row2"><span><b>' + esc(loShortName(r[1])) + '</b> ' + esc(LANG === 'hi' && l[5] ? l[5] : l[4]) + (r[5] && r[2] === 'c' ? '<div class="tiny flag">' + esc(whyText(r[5])) + '</div>' : '') + (r[10] ? '<div class="tiny flag">' + esc({ rush: L('जल्दी पूर्ण', 'rushed'), drag: L('लंबा खिंचा', 'dragging'), full: L('घंटे पूरे, स्थिति बाकी', 'hours full, status pending') }[r[10]]) + '</div>' : '') +
+          '<div class="tiny muted">' + r[3] + '/' + l[6] + L(' घं. · ', ' h · ') + r[8] + L(' सत्र', ' sess.') + (r[9] ? ' · ' + fmtD(r[9]) : '') + (r[11] ? ' · ' + L('उपचा. ', 'rem. ') + r[11] + L(' घं.', ' h') : '') + '</div></span>' +
+          '<span>' + tpBar('t', r[6], l[7]) + tpBar('p', r[7], l[8]) + '</span><span class="num">' + r[4] + '%</span><span>' + lvPill(r[2]) + '</span></div>'; }).join('') + '</div></details>';
     }).join('') + '<div class="legend" style="margin-top:6px"><span><i class="h-v"></i>' + LL(LV.v) + '</span><span><i class="h-c"></i>' + LL(LV.c) + '</span><span><i class="h-g"></i>' + LL(LV.g) + '</span><span><i class="h-n"></i>' + LL(LV.n) + '</span></div>';
 }
 
