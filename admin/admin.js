@@ -1,0 +1,344 @@
+/* VE Course Tracker – Admin App v2.0 (Super Admin only): overview, users, rules & term dates, lists, curriculum master,
+ * complaint / suggestions, comments to VTs, change & login logs. Built from the Kaushal Pragati Admin app. */
+'use strict';
+var CFG = window.VCT_CONFIG;
+var $ = function (s, r) { return (r || document).querySelector(s); };
+var $$ = function (s, r) { return Array.prototype.slice.call((r || document).querySelectorAll(s)); };
+function esc(s) { return String(s === undefined || s === null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
+var LANG = localStorage.getItem('vct_admin_lang') || 'hi';
+function L(hi, en) { return LANG === 'en' ? (en || hi) : hi; }
+function toast(m, ms) { var t = $('#toast'); t.textContent = m; t.classList.remove('hidden'); clearTimeout(t._h); t._h = setTimeout(function () { t.classList.add('hidden'); }, ms || 3000); }
+function modal(html, mount) { $('#modalBox').innerHTML = html; $('#modal').classList.remove('hidden'); $('#modal').onclick = function (e) { if (e.target.id === 'modal') closeModal(); }; if (mount) mount($('#modalBox')); }
+function closeModal() { $('#modal').classList.add('hidden'); $('#modalBox').innerHTML = ''; }
+function opt(v, l, sel) { return '<option value="' + esc(v) + '"' + (String(sel) === String(v) ? ' selected' : '') + '>' + esc(l) + '</option>'; }
+function fmtTs(ms) { var n = Number(ms); if (!n) return '—'; var d = new Date(n); return d.toLocaleString(L('hi-IN', 'en-IN'), { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' }); }
+function fmtIso(s) { if (!s) return '—'; var d = new Date(s); return isNaN(d) ? s : d.toLocaleString(L('hi-IN', 'en-IN'), { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' }); }
+var A = { user: null, token: null, page: 'overview' };
+var ERR = { wrong: L('ID या पासवर्ड गलत है', 'Wrong ID or password'), forbidden: L('यह ऐप सिर्फ़ Super Admin के लिए है', 'This app is for the Super Admin only'), locked: L('बहुत बार गलत पासवर्ड – खाता कुछ मिनट के लिए बंद है', 'Too many wrong passwords – locked for a few minutes'), inactive: L('खाता निष्क्रिय है', 'Account inactive'),
+  weak: L('पासवर्ड कमज़ोर (कम से कम 8 अक्षर, अक्षर व अंक)', 'Weak password (min 8, letters and digits)'), short: L('पासवर्ड छोटा है', 'Password too short'), uid: L('User ID गलत (3+ अक्षर, "-" नहीं)', 'Invalid User ID (3+ chars, no "-")'), password: L('नए यूज़र के लिए पासवर्ड दें', 'Give a password for a new user'),
+  scope: L('ज़िला / VTP दायरा भरें', 'Enter district / VTP scope'), self: L('अपना Super Admin खाता बंद/बदला नहीं जा सकता', 'You cannot downgrade or disable your own account'), nocur: L('पाठ्यक्रम शीट अभी नहीं जुड़ी – data sheet में मेनू VE Tracker → पाठ्यक्रम शीट जोड़ें', 'Curriculum sheet not linked – use the menu VE Tracker → Set curriculum sheet'),
+  hours: L('घंटे ऋण नहीं हो सकते', 'Hours cannot be negative') };
+function api(action, body) {
+  var p = Object.assign({ action: action }, body || {}); if (A.user) { p.auid = A.user.uid; p.atoken = A.token; }
+  return fetch(CFG.API_URL, { method: 'POST', body: JSON.stringify(p), headers: { 'Content-Type': 'text/plain;charset=utf-8' } }).then(function (r) { return r.json(); })
+    .then(function (j) { if (j.error === 'auth' && action !== 'adminLogin') { logout(L('सत्र समाप्त – दोबारा लॉगिन करें', 'Session expired – log in again')); throw new Error('auth'); } return j; });
+}
+function fail(r) { toast((r && (ERR[r.error] || r.message || r.error)) || L('नेटवर्क त्रुटि', 'Network error'), 5000); }
+function render(html) { $('#main').innerHTML = html; }
+
+/* ---------------- login ---------------- */
+function viewLogin(msg) {
+  $('#logoutBtn').classList.add('hidden');
+  render('<div class="login-wrap"><div class="logo-mark" style="background:#5B1E6B">⚙</div><h1 class="center">' + L('VE कोर्स ट्रैकर – Admin', 'VE Course Tracker – Admin') + '</h1><p class="center small muted">' + L('सिर्फ़ Super Admin', 'Super Admin only') + '</p>' +
+    (msg ? '<div class="alert err">' + esc(msg) + '</div>' : '') +
+    '<div class="card"><label>User ID</label><input id="lU" autocomplete="username"><label>' + L('पासवर्ड', 'Password') + '</label><input id="lP" type="password" autocomplete="current-password"><button class="btn block" id="lGo" style="margin-top:12px">' + L('लॉगिन', 'Log in') + '</button></div></div>');
+  $('#lP').onkeydown = function (e) { if (e.key === 'Enter') go(); }; $('#lGo').onclick = go;
+  function go() {
+    var b = $('#lGo'), pw0 = $('#lP').value; b.disabled = true;
+    api('adminLogin', { uid: $('#lU').value.trim(), pw: pw0, app: 'admin' }).then(function (r) {
+      b.disabled = false; if (!r.ok) return fail(r);
+      A.user = r.user; A.token = r.token;
+      var fin = function () { sessionStorage.setItem('vct_admin', JSON.stringify({ user: A.user, token: A.token })); shell(); };
+      if (!r.mustChange) return fin();
+      pwModal(pw0, true, fin);
+    }).catch(function () { b.disabled = false; toast(L('नेटवर्क त्रुटि', 'Network error')); });
+  }
+}
+function pwModal(oldPw, forced, done) {
+  modal('<h2>🔑 ' + (forced ? L('नया पासवर्ड बनाएँ', 'Set a new password') : L('पासवर्ड बदलें', 'Change password')) + '</h2>' + (forced ? '<p class="small">' + L('पहली बार लॉगिन – आगे बढ़ने से पहले अपना पासवर्ड बनाएँ।', 'First login – choose your own password to continue.') + '</p>' : '<label>' + L('पुराना पासवर्ड', 'Old password') + '</label><input id="pO" type="password">') +
+    '<label>' + L('नया पासवर्ड (कम से कम 8, अक्षर व अंक)', 'New password (min 8, letters + digits)') + '</label><input id="pN" type="password"><label>' + L('दोबारा', 'Repeat') + '</label><input id="pN2" type="password">' +
+    '<div class="btns"><button class="btn ghost" id="pX">' + (forced ? L('लॉगआउट', 'Log out') : L('रद्द करें', 'Cancel')) + '</button><button class="btn" id="pOk">' + L('सहेजें', 'Save') + '</button></div>', function (b) {
+    $('#pX', b).onclick = function () { closeModal(); if (forced) logout(); };
+    $('#pOk', b).onclick = function () {
+      var n = $('#pN', b).value; if (n !== $('#pN2', b).value) return toast(L('दोनों पासवर्ड मेल नहीं खाते', 'Passwords do not match'));
+      if (n.length < 8 || !/\d/.test(n) || !/[A-Za-z]/.test(n)) return toast(ERR.weak);
+      api('adminChangePassword', { oldPw: forced ? oldPw : $('#pO', b).value, newPw: n }).then(function (x) { if (!x.ok) return fail(x); closeModal(); toast(L('पासवर्ड बदला ✓', 'Password changed ✓')); if (done) done(); });
+    };
+  });
+  if (forced) $('#modal').onclick = null;
+}
+function logout(msg) { sessionStorage.removeItem('vct_admin'); A.user = null; A.token = null; viewLogin(msg); }
+
+/* ---------------- shell ---------------- */
+var PAGES = [['overview', '▦', 'सारांश|Overview'], ['users', '👥', 'यूज़र|Users'], ['rules', '⚖', 'नियम व सत्र तिथियाँ|Rules & term dates'], ['lists', '☰', 'सूचियाँ|Lists'], ['curriculum', '📚', 'पाठ्यक्रम|Curriculum'],
+  ['tickets', '📝', 'शिकायत / सुझाव|Complaint / Suggestions'], ['comments', '💬', 'टिप्पणियाँ|Comments'], ['logs', '🧾', 'लॉग|Logs']];
+function LL(p) { p = p.split('|'); return L(p[0], p[1]); }
+function shell() {
+  $('#logoutBtn').classList.remove('hidden'); $('#who').textContent = A.user.name + ' · Super Admin';
+  var h = location.hash.slice(1); if (PAGES.some(function (p) { return p[0] === h; })) A.page = h;
+  render('<div class="anav" id="anav"></div><div id="page"></div>');
+  nav(); go(A.page);
+}
+function nav(counts) {
+  counts = counts || A.counts || {};
+  $('#anav').innerHTML = PAGES.map(function (p) { var n = p[0] === 'tickets' ? counts.ticketsOpen : p[0] === 'comments' ? counts.commentsOpen : 0; return '<button data-p="' + p[0] + '" class="' + (A.page === p[0] ? 'on' : '') + '">' + p[1] + ' ' + esc(LL(p[2])) + (n ? '<span class="cnt">' + n + '</span>' : '') + '</button>'; }).join('') +
+    '<button id="bPw">🔑</button>';
+  $$('#anav [data-p]').forEach(function (b) { b.onclick = function () { go(b.dataset.p); }; });
+  $('#bPw').onclick = function () { pwModal('', false); };
+}
+function go(p) { A.page = p; location.hash = p; $$('#anav [data-p]').forEach(function (b) { b.classList.toggle('on', b.dataset.p === p); }); var pg = $('#page'); pg.innerHTML = '<div class="card muted">' + L('लोड हो रहा है…', 'Loading…') + '</div>'; PAGE[p](pg); }
+var PAGE = {};
+
+/* ---------------- overview + health ---------------- */
+PAGE.overview = function (pg) {
+  Promise.all([api('adminOverview'), api('adminHealth')]).then(function (r) {
+    var o = r[0], h = r[1]; if (!o.ok) return fail(o); A.counts = o.counts; nav(o.counts);
+    var c = o.counts, k = function (v, l, cls) { return '<div class="kpi ' + (cls || '') + '"><div class="v">' + v + '</div><div class="l">' + l + '</div></div>'; };
+    pg.innerHTML = (!o.curSheet ? '<div class="alert err">⚠ ' + ERR.nocur + '</div>' : '') +
+      '<div class="kv">' + k(c.vts, L('VT खाते', 'VT accounts')) + k(c.profiles, L('VT प्रोफ़ाइल', 'VT profiles'), 'blue') + k(c.sections, L('कक्षाएँ', 'Classes'), 'gold') + k(c.sessions, L('सत्र एंट्री', 'Session entries'), 'teal') + k(c.checkins, 'Check-in') +
+      k(c.ticketsOpen + ' / ' + c.tickets, L('खुली शिकायत / कुल', 'Open complaints / total'), 'red') + k(c.commentsOpen + ' / ' + c.comments, L('खुली टिप्पणी / कुल', 'Open comments / total'), 'gold') + '</div>' +
+      '<div class="card" style="margin-top:12px"><h2>' + L('स्थिति', 'Status') + '</h2><p class="small">' + L('अंतिम sync: ', 'Last sync: ') + esc(o.lastSync || '—') + '<br>' + L('डैशबोर्ड आँकड़े बने: ', 'Dashboard data built: ') + fmtTs(o.snapAt) + '<br>' +
+      L('नियम संस्करण: ', 'Rules version: ') + fmtTs(o.rulesVer) + ' · ' + L('पाठ्यक्रम संस्करण: ', 'Curriculum version: ') + fmtTs(o.curVer) + (o.curSheet ? '<br><a href="' + esc(o.curSheet) + '" target="_blank" rel="noopener">📚 VCT Curriculum Master ↗</a>' : '') + '</p></div>' +
+      (h.ok ? '<div class="card"><h2>' + L('सिस्टम स्वास्थ्य', 'System health') + '</h2><p class="small">' + L('शीट सेल: ', 'Sheet cells: ') + h.cells.toLocaleString() + ' / ' + h.cellLimit.toLocaleString() + ' (' + Math.round(h.cells / h.cellLimit * 100) + '%)<br>Drive: ' + Math.round(h.driveUsed / 1e6) + ' MB / ' + Math.round(h.driveLimit / 1e9) + ' GB<br>' +
+        L('ट्रिगर: ', 'Triggers: ') + esc(h.triggers.join(', ') || '—') + '<br>' + L('पिछले 7 दिन की त्रुटियाँ: ', 'Errors in last 7 days: ') + h.errN + ' · ' + L('सर्वर संस्करण ', 'Server version ') + esc(h.appVersion) + ' · ' + esc(h.owner) + '</p>' +
+        (h.errs.length ? '<div class="tw"><table class="tbl"><tr><th>' + L('समय', 'Time') + '</th><th>User</th><th>Action</th><th>' + L('त्रुटि', 'Error') + '</th></tr>' + h.errs.map(function (e) { return '<tr><td>' + e.map(esc).join('</td><td>') + '</td></tr>'; }).join('') + '</table></div>' : '') + '</div>' : '');
+  }).catch(function () {});
+};
+
+/* ---------------- users ---------------- */
+PAGE.users = function (pg) {
+  api('adminUsers').then(function (r) {
+    if (!r.ok) return fail(r); A.users = r;
+    var q = A.uq || '';
+    pg.innerHTML = '<div class="card"><div class="row between"><h2 style="margin:0">' + L('VT खाते', 'VT accounts') + ' (' + r.vts.length + ')</h2><span><button class="btn teal sm" id="uAddVt">＋ VT</button> <button class="btn ghost sm" id="uBulk">⇪ ' + L('कई एक साथ', 'Bulk') + '</button></span></div>' +
+      '<input id="uQ" placeholder="🔍 ' + L('खोजें', 'Search') + '" value="' + esc(q) + '" style="margin:8px 0"><div class="tw"><table class="tbl"><tr><th>User ID</th><th>' + L('नाम', 'Name') + '</th><th>' + L('मोबाइल', 'Mobile') + '</th><th>' + L('स्कूल / ज़िला / VTP', 'School / district / VTP') + '</th><th>' + L('अंतिम लॉगिन', 'Last login') + '</th><th>' + L('स्थिति', 'Status') + '</th><th></th></tr>' +
+      r.vts.filter(function (v) { return !q || [v.uid, v.name, v.mobile, v.school, v.district, v.vtp].join(' ').toLowerCase().indexOf(q.toLowerCase()) >= 0; }).map(function (v) {
+        return '<tr><td><b>' + esc(v.uid) + '</b></td><td>' + esc(v.name) + '</td><td>' + esc(v.mobile) + '</td><td class="small">' + esc(v.school) + '<br><span class="muted">' + esc(v.district) + ' · ' + esc(v.vtp) + '</span></td><td class="small">' + esc(v.lastLogin || '—') + '<br><span class="muted">' + v.devices + L(' फ़ोन', ' phone(s)') + '</span></td>' +
+          '<td class="small">' + (v.active ? '✓ ' + L('सक्रिय', 'active') : '✕ ' + L('निष्क्रिय', 'inactive')) + (v.locked ? '<br>🔒 ' + L('लॉक', 'locked') : '') + (v.must ? '<br>' + L('पासवर्ड बदलना बाकी', 'must change pw') : '') + '</td><td><button class="btn ghost sm" data-ev="' + esc(v.uid) + '">✎</button></td></tr>';
+      }).join('') + '</table></div></div>' +
+      '<div class="card"><div class="row between"><h2 style="margin:0">' + L('डैशबोर्ड / Admin खाते', 'Dashboard / Admin accounts') + ' (' + r.admins.length + ')</h2><button class="btn teal sm" id="uAddAd">＋ ' + L('अधिकारी', 'Official') + '</button></div>' +
+      '<p class="tiny muted">SuperAdmin = ' + L('सब कुछ + Admin ऐप', 'everything + Admin app') + ' · StateViewer = ' + L('पूरा राज्य, टिप्पणी लिख सकता है', 'whole state, can comment') + ' · DistrictViewer = ' + L('अपना ज़िला, सिर्फ़ पढ़ना', 'own district, read only') + ' · VTPViewer = ' + L('अपना VTP, सिर्फ़ पढ़ना', 'own VTP, read only') + '</p>' +
+      '<div class="tw"><table class="tbl"><tr><th>User ID</th><th>' + L('नाम', 'Name') + '</th><th>' + L('भूमिका', 'Role') + '</th><th>' + L('दायरा', 'Scope') + '</th><th>' + L('अंतिम लॉगिन', 'Last login') + '</th><th>' + L('स्थिति', 'Status') + '</th><th></th></tr>' +
+      r.admins.map(function (a) { return '<tr><td><b>' + esc(a.uid) + '</b></td><td>' + esc(a.name) + '</td><td>' + esc(a.role) + '</td><td>' + esc(a.scope) + '</td><td class="small">' + esc(a.lastLogin || '—') + (a.idleDays !== null && a.role !== 'SuperAdmin' && a.idleDays > a.dormantDays - 7 ? '<br><span style="color:var(--red)">' + a.idleDays + L(' दिन से उपयोग नहीं', ' days idle') + '</span>' : '') + '</td><td class="small">' + (a.active ? '✓' : '✕') + (a.locked ? ' 🔒' : '') + (a.must ? '<br>' + L('पासवर्ड बदलना बाकी', 'must change pw') : '') + '</td><td><button class="btn ghost sm" data-ea="' + esc(a.uid) + '">✎</button></td></tr>'; }).join('') + '</table></div></div>';
+    $('#uQ').onchange = function () { A.uq = this.value; PAGE.users(pg); };
+    $('#uAddVt').onclick = function () { userModal('vt', null); }; $('#uAddAd').onclick = function () { userModal('admin', null); }; $('#uBulk').onclick = bulkModal;
+    $$('[data-ev]').forEach(function (b) { b.onclick = function () { userModal('vt', r.vts.filter(function (v) { return v.uid === b.dataset.ev; })[0]); }; });
+    $$('[data-ea]').forEach(function (b) { b.onclick = function () { userModal('admin', r.admins.filter(function (v) { return v.uid === b.dataset.ea; })[0]); }; });
+  });
+};
+function userModal(kind, u) {
+  var isA = kind === 'admin', row = u || { active: true, role: 'StateViewer' };
+  modal('<h2>' + (u ? L('बदलें: ', 'Edit: ') + esc(u.uid) : isA ? L('नया अधिकारी', 'New official') : L('नया VT', 'New VT')) + '</h2>' +
+    '<label>User ID</label><input id="mU" value="' + esc(row.uid || '') + '"' + (u ? ' disabled' : '') + '><label>' + L('नाम', 'Name') + '</label><input id="mN" value="' + esc(row.name || '') + '"><label>' + L('मोबाइल', 'Mobile') + '</label><input id="mM" value="' + esc(row.mobile || '') + '" inputmode="numeric" maxlength="10">' +
+    (isA ? '<label>Email</label><input id="mE" value="' + esc(row.email || '') + '"><label>' + L('भूमिका', 'Role') + '</label><select id="mR">' + A.users.roles.map(function (r) { return opt(r, r, row.role); }).join('') + '</select>' +
+      '<label>' + L('दायरा (ज़िले का नाम / VTP का नाम – जैसा VT प्रोफ़ाइल में है)', 'Scope (district name / VTP name – as in VT profiles)') + '</label><input id="mS" value="' + esc(row.scope === 'ALL' ? '' : row.scope || '') + '">' : '') +
+    '<label>' + (u ? L('नया पासवर्ड (खाली = वही रहेगा)', 'New password (blank = keep)') : L('पासवर्ड', 'Password')) + '</label><input id="mP" type="text" placeholder="' + (isA ? '8+' : '6+') + L(' अक्षर', ' chars') + '">' +
+    '<label class="tick"><input type="checkbox" id="mA"' + (row.active !== false ? ' checked' : '') + '> ' + L('सक्रिय', 'Active') + '</label>' +
+    (u ? '<div class="share-row">' + (u.locked ? '<button class="btn ghost sm" id="mUnl">🔓 ' + L('लॉक खोलें', 'Unlock') + '</button>' : '') + (!isA ? '<button class="btn ghost sm" id="mOut">⎋ ' + L('सभी फ़ोन से लॉगआउट', 'Log out all phones') + '</button>' : '') + '</div>' : '') +
+    '<div class="btns"><button class="btn ghost" id="mX">' + L('रद्द करें', 'Cancel') + '</button><button class="btn" id="mOk">' + L('सहेजें', 'Save') + '</button></div>', function (b) {
+    $('#mX', b).onclick = closeModal;
+    var un = $('#mUnl', b); if (un) un.onclick = function () { api('adminUnlock', { kind: isA ? 'admin' : 'vt', uid2: u.uid }).then(function (r) { if (!r.ok) return fail(r); toast('✓'); closeModal(); go('users'); }); };
+    var lo = $('#mOut', b); if (lo) lo.onclick = function () { api('adminVtLogoutAll', { uid2: u.uid }).then(function (r) { if (!r.ok) return fail(r); toast(L('सभी फ़ोन से लॉगआउट ✓ – फ़ोन का डेटा सुरक्षित', 'Logged out from all phones ✓ – phone data is kept')); closeModal(); go('users'); }); };
+    $('#mOk', b).onclick = function () {
+      var mob = $('#mM', b).value.trim(); if (mob && !/^[6-9]\d{9}$/.test(mob)) return toast(L('मोबाइल 10 अंक, 6-9 से शुरू', 'Mobile: 10 digits starting 6-9'));
+      var r2 = { uid: $('#mU', b).value.trim(), name: $('#mN', b).value.trim(), mobile: mob, active: $('#mA', b).checked };
+      if (isA) { r2.email = $('#mE', b).value.trim(); r2.role = $('#mR', b).value; r2.scope = $('#mS', b).value.trim(); }
+      api('adminSaveUser', { kind: kind, row: r2, newPassword: $('#mP', b).value.trim() }).then(function (r) { if (!r.ok) return fail(r); toast(L('सहेजा ✓', 'Saved ✓')); closeModal(); go('users'); });
+    };
+  });
+}
+function bulkModal() {
+  modal('<h2>⇪ ' + L('कई यूज़र एक साथ', 'Many users at once') + '</h2><p class="small">' + L('Excel से कॉलम copy करके paste करें (Tab से अलग)। पासवर्ड खाली = अपने-आप बनेगा। सभी नए यूज़र पहली बार लॉगिन पर पासवर्ड बदलेंगे।', 'Copy columns from Excel and paste (tab separated). Blank password = generated. Every new user changes it at first login.') + '</p>' +
+    '<label>VT: UserID · ' + L('नाम', 'Name') + ' · ' + L('मोबाइल', 'Mobile') + ' · ' + L('पासवर्ड (वैकल्पिक)', 'Password (optional)') + '</label><textarea id="bV" class="big" placeholder="VT_01\tRam Kumar\t9876543210"></textarea>' +
+    '<label>' + L('अधिकारी', 'Officials') + ': UserID · ' + L('नाम', 'Name') + ' · ' + L('भूमिका', 'Role') + ' · ' + L('दायरा', 'Scope') + ' · ' + L('मोबाइल', 'Mobile') + ' · Email · ' + L('पासवर्ड', 'Password') + '</label><textarea id="bA" class="big" placeholder="deo_lko\tDEO Lucknow\tDistrictViewer\tLUCKNOW"></textarea>' +
+    '<div id="bRes"></div><div class="btns"><button class="btn ghost" id="bX">' + L('बंद करें', 'Close') + '</button><button class="btn" id="bOk">' + L('जोड़ें', 'Add') + '</button></div>', function (b) {
+    $('#bX', b).onclick = function () { closeModal(); go('users'); };
+    $('#bOk', b).onclick = function () {
+      var rows = function (t) { return t.split(/\r?\n/).map(function (l) { return l.split('\t').map(function (x) { return x.trim(); }); }).filter(function (r) { return r[0]; }); };
+      var vts = rows($('#bV', b).value).map(function (r) { return { uid: r[0], name: r[1], mobile: r[2], password: r[3] }; });
+      var ads = rows($('#bA', b).value).map(function (r) { return { uid: r[0], name: r[1], role: r[2], scope: r[3], mobile: r[4], email: r[5], password: r[6] }; });
+      if (!vts.length && !ads.length) return toast(L('कुछ paste करें', 'Paste something'));
+      api('adminBulkUsers', { vts: vts, admins: ads }).then(function (r) {
+        if (!r.ok) return fail(r);
+        var okR = r.results.filter(function (x) { return x.ok; });
+        $('#bRes', b).innerHTML = '<div class="tw"><table class="tbl"><tr><th>User ID</th><th>' + L('परिणाम', 'Result') + '</th><th>' + L('पासवर्ड (अभी नोट करें)', 'Password (note now)') + '</th></tr>' + r.results.map(function (x) { return '<tr><td>' + esc(x.uid) + '</td><td>' + (x.ok ? '✓' : '✕ ' + esc(x.msg)) + '</td><td><code>' + esc(x.password || '') + '</code></td></tr>'; }).join('') + '</table></div>' +
+          (okR.length ? '<button class="btn ghost sm" id="bCsv" style="margin-top:8px">⬇ ' + L('पासवर्ड सूची CSV', 'Password list CSV') + '</button>' : '');
+        var cb = $('#bCsv', b); if (cb) cb.onclick = function () { var t = '﻿Kind,UserID,Name,Password\r\n' + okR.map(function (x) { return [x.kind, x.uid, x.name, x.password].join(','); }).join('\r\n'); var a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([t], { type: 'text/csv' })); a.download = 'VCT_new_users.csv'; a.click(); };
+      });
+    };
+  });
+}
+
+/* ---------------- rules (incl. state term dates) ---------------- */
+PAGE.rules = function (pg) {
+  api('adminGetRules').then(function (r) {
+    if (!r.ok) return fail(r);
+    var groups = {}; r.defs.forEach(function (d) { (groups[d[5]] = groups[d[5]] || []).push(d); });
+    var order = ['सत्र'].concat(Object.keys(groups).filter(function (g) { return g !== 'सत्र'; }));
+    pg.innerHTML = '<div class="alert">' + L('बदलाव सहेजते ही सभी VT के फ़ोन अगली बार इंटरनेट पर नए नियम ले लेते हैं; डैशबोर्ड अगली गणना में। हर बदलाव लॉग में दर्ज होता है।', 'Saved changes reach every VT phone on its next online open, and the dashboard on its next calculation. Every change is logged.') + '</div>' +
+      order.map(function (g) {
+        return '<div class="card"><h2>' + esc(g) + (g === 'सत्र' ? ' – ' + L('राज्य सत्र तिथियाँ (Pace के लिए)', 'state term dates (for pace)') : '') + '</h2>' + groups[g].map(function (d) {
+          var v = r.values[d[0]], inp = d[2] === 'number' ? '<input type="number" data-k="' + d[0] + '" value="' + esc(v) + '" min="' + d[3] + '" max="' + d[4] + '">' : d[2] === 'bool' ? '<select data-k="' + d[0] + '">' + opt('true', L('हाँ', 'Yes'), String(v)) + opt('false', L('नहीं', 'No'), String(v)) + '</select>' : '<input data-k="' + d[0] + '" value="' + esc(v) + '"' + (/^term_/.test(d[0]) ? ' placeholder="MM-DD"' : /^checkin_/.test(d[0]) ? ' placeholder="HH:MM"' : '') + '>';
+          return '<div class="rule" data-row="' + d[0] + '"><div><b class="small">' + esc(d[6]) + '</b>' + (d[7] ? '<div class="d">' + esc(d[7]) + '</div>' : '') + '</div>' + inp + '<div class="d def">' + L('डिफ़ॉल्ट: ', 'Default: ') + esc(d[1]) + '</div></div>';
+        }).join('') + '</div>';
+      }).join('') + '<div class="sticky-act"><button class="btn block" id="rSave">' + L('बदलाव सहेजें', 'Save changes') + '</button></div>';
+    $$('[data-k]').forEach(function (i) { i.oninput = i.onchange = function () { i.closest('.rule').classList.toggle('changed', String(i.value) !== String(r.values[i.dataset.k])); }; });
+    $('#rSave').onclick = function () {
+      var vals = {}; $$('[data-k]').forEach(function (i) { if (String(i.value) !== String(r.values[i.dataset.k])) vals[i.dataset.k] = i.value === 'true' ? true : i.value === 'false' ? false : i.value; });
+      if (!Object.keys(vals).length) return toast(L('कोई बदलाव नहीं', 'No changes'));
+      api('adminSaveRules', { values: vals }).then(function (x) { if (!x.ok) return fail(x); toast(x.changed + L(' नियम बदले ✓', ' rules changed ✓')); go('rules'); });
+    };
+  });
+};
+
+/* ---------------- lists ---------------- */
+PAGE.lists = function (pg) {
+  api('adminGetLists').then(function (r) {
+    if (!r.ok) return fail(r);
+    pg.innerHTML = Object.keys(r.names).map(function (n) {
+      return '<div class="card" data-list="' + n + '"><h2>' + esc(r.names[n]) + '</h2><div class="tw"><table class="tbl"><tr><th>Code</th><th>हिंदी</th><th>English</th><th>' + L('सक्रिय', 'Active') + '</th></tr>' +
+        (r.lists[n] || []).map(function (x) { return '<tr><td><input value="' + esc(x.code) + '" data-c disabled></td><td><input value="' + esc(x.hi) + '" data-h></td><td><input value="' + esc(x.en) + '" data-e></td><td><input type="checkbox" data-a' + (x.active ? ' checked' : '') + ' style="width:auto;min-height:0"></td></tr>'; }).join('') +
+        '</table></div><div class="share-row"><button class="btn ghost sm" data-addrow>＋ ' + L('पंक्ति', 'Row') + '</button><button class="btn sm" data-save>' + L('सहेजें', 'Save') + '</button></div></div>';
+    }).join('') + '<p class="tiny muted">' + L('Code सहेजने के बाद नहीं बदलता (पुरानी एंट्री उसी से जुड़ी रहती हैं); हटाने के बजाय "सक्रिय" हटाएँ।', 'A code cannot change after saving (old entries use it); untick "Active" instead of deleting.') + '</p>';
+    $$('[data-list]').forEach(function (c) {
+      $('[data-addrow]', c).onclick = function () { $('table', c).insertAdjacentHTML('beforeend', '<tr><td><input data-c placeholder="Code"></td><td><input data-h></td><td><input data-e></td><td><input type="checkbox" data-a checked style="width:auto;min-height:0"></td></tr>'); };
+      $('[data-save]', c).onclick = function () {
+        var items = $$('tr', c).slice(1).map(function (tr) { return { code: $('[data-c]', tr).value.trim(), hi: $('[data-h]', tr).value.trim(), en: $('[data-e]', tr).value.trim(), active: $('[data-a]', tr).checked }; }).filter(function (x) { return x.code && x.hi; });
+        api('adminSaveList', { list: c.dataset.list, items: items }).then(function (x) { if (!x.ok) return fail(x); toast(L('सहेजा ✓', 'Saved ✓')); go('lists'); });
+      };
+    });
+  });
+};
+
+/* ---------------- curriculum master ---------------- */
+PAGE.curriculum = function (pg) {
+  api('adminCurRoles').then(function (r) {
+    if (!r.ok) { pg.innerHTML = '<div class="card alert err">' + esc(ERR[r.error] || r.error) + '</div>'; return; }
+    A.roles = r.jobroles; var code = A.curCode || r.jobroles[0].code;
+    pg.innerHTML = '<div class="card"><div class="row between" style="flex-wrap:wrap;gap:8px"><select id="cRole" style="max-width:420px">' + r.jobroles.map(function (j) { return opt(j.code, j.name + ' (' + j.code + ') · ' + j.los + ' LO' + (j.active ? '' : ' · ✕'), code); }).join('') + '</select>' +
+      '<span><a class="btn ghost sm" href="' + esc(r.sheet) + '" target="_blank" rel="noopener">📄 ' + L('शीट खोलें', 'Open sheet') + ' ↗</a> <button class="btn ghost sm" id="cVer">🕘 ' + L('संस्करण', 'Versions') + '</button> <button class="btn ghost sm" id="cRoleEd">✎ ' + L('जॉब रोल', 'Job role') + '</button> <button class="btn teal sm" id="cNewLo">＋ LO</button></span></div>' +
+      '<p class="tiny muted">' + L('संस्करण: ', 'Version: ') + fmtTs(r.version) + ' · ' + L('LO_ID बदला नहीं जा सकता। बदलाव के बाद फ़ोन अगली बार इंटरनेट पर नया पाठ्यक्रम लेते हैं। दिन के पहले बदलाव से पहले पूरी शीट की कॉपी अपने-आप बनती है।', 'LO_ID is locked. Phones fetch the new curriculum on their next online open. A full copy is saved automatically before the first change of the day.') + '</p></div><div id="cBody"></div>';
+    $('#cRole').onchange = function () { A.curCode = this.value; loadRole(this.value); };
+    $('#cVer').onclick = versionsModal;
+    $('#cRoleEd').onclick = function () { roleModal(A.roles.filter(function (j) { return j.code === $('#cRole').value; })[0]); };
+    $('#cNewLo').onclick = function () { loModal(null, $('#cRole').value); };
+    loadRole(code);
+  });
+};
+function loadRole(code) {
+  var box = $('#cBody'); box.innerHTML = '<div class="card muted">' + L('लोड हो रहा है…', 'Loading…') + '</div>';
+  api('adminCurRole', { code: code }).then(function (r) {
+    if (!r.ok || !r.cur) { box.innerHTML = '<div class="card">—</div>'; return; }
+    A.cur = r.cur; var cls = A.curCls || '', q = A.curQ || '';
+    var classes = {}; r.cur.los.forEach(function (l) { classes[l.c] = 1; });
+    var list = r.cur.los.filter(function (l) { return (!cls || String(l.c) === String(cls)) && (!q || (l.id + ' ' + l.s + ' ' + l.h + ' ' + l.un).toLowerCase().indexOf(q.toLowerCase()) >= 0); });
+    var bad = r.cur.los.filter(function (l) { return l.ph < 0 || l.th < 0 || l.prh < 0 || (l.th + l.prh > 0 && Math.abs(l.th + l.prh - l.ph) > 0.05); });
+    box.innerHTML = '<div class="card"><div class="row" style="gap:8px;flex-wrap:wrap"><select id="cCls" style="max-width:160px"><option value="">' + L('सभी कक्षाएँ', 'All classes') + '</option>' + Object.keys(classes).map(function (c) { return opt(c, L('कक्षा ', 'Class ') + c, cls); }).join('') + '</select><input id="cQ" placeholder="🔍 LO" value="' + esc(q) + '" style="max-width:260px"><span class="small muted">' + list.length + ' LO</span></div>' +
+      (bad.length ? '<div class="alert" style="margin-top:8px">⚠ ' + L('डेटा जाँच – इन LO के घंटे ऋण हैं या थ्योरी + प्रैक्टिकल ≠ कुल: ', 'Data check – these LOs have negative hours or theory + practical ≠ total: ') + bad.map(function (l) { return '<a href="#" data-lo="' + esc(l.id) + '">' + esc(l.id) + '</a> (' + l.ph + '/' + l.th + '/' + l.prh + ')'; }).join(', ') + '<br><span class="tiny">' + L('डेटा जैसा है वैसा रखा गया है – सुधारना हो तो LO खोलकर सही घंटे भरें।', 'Data is kept as given – open the LO and enter the right hours to fix it.') + '</span></div>' : '') +
+      '<div class="tw" style="margin-top:8px"><table class="tbl"><tr><th>LO_ID</th><th>' + L('कक्षा', 'Class') + '</th><th>' + L('इकाई', 'Unit') + '</th><th>Learning outcome</th><th>' + L('घंटे कुल/थ्यो/प्रै', 'Hours tot/th/pr') + '</th><th>' + L('टॉपिक / गतिविधि', 'Topics / activities') + '</th><th></th></tr>' +
+      list.map(function (l) { return '<tr' + (l.active ? '' : ' style="opacity:.5"') + '><td class="small">' + esc(l.id) + '</td><td>' + l.c + '</td><td class="small">' + esc(l.p) + '-' + l.u + ' ' + esc(l.un) + '</td><td class="small">' + esc(l.s) + (l.h ? '<br><span class="muted">' + esc(l.h) + '</span>' : '') + '</td><td>' + l.ph + ' / ' + l.th + ' / ' + l.prh + '</td><td>' + l.tt.length + ' / ' + l.pa.length + '</td><td><button class="btn ghost sm" data-lo="' + esc(l.id) + '">✎</button></td></tr>'; }).join('') + '</table></div></div>';
+    $('#cCls').onchange = function () { A.curCls = this.value; loadRole(code); };
+    $('#cQ').onchange = function () { A.curQ = this.value; loadRole(code); };
+    $$('[data-lo]', box).forEach(function (b) { b.onclick = function (e) { e.preventDefault(); loModal(A.cur.los.filter(function (l) { return l.id === b.dataset.lo; })[0], code); }; });
+  });
+}
+function loModal(l, code) {
+  var x = l || { c: '', p: 'B', u: '', un: '', n: '', s: '', h: '', ph: '', th: '', prh: '', pr: false, tt: [], pa: [], active: true };
+  modal('<h2>' + (l ? esc(l.id) : L('नया LO', 'New LO')) + '</h2><div class="grid3"><div><label>' + L('कक्षा', 'Class') + '</label><input id="lC" type="number" value="' + esc(x.c) + '"' + (l ? ' disabled' : '') + '></div><div><label>Part</label><select id="lP"' + (l ? ' disabled' : '') + '>' + opt('A', 'A', x.p) + opt('B', 'B', x.p) + '</select></div><div><label>' + L('इकाई नं.', 'Unit no.') + '</label><input id="lU" type="number" value="' + esc(x.u) + '"' + (l ? ' disabled' : '') + '></div></div>' +
+    '<label>' + L('इकाई का नाम', 'Unit name') + '</label><input id="lUn" value="' + esc(x.un) + '"><label>LO ' + L('नं.', 'no.') + '</label><input id="lN" type="number" value="' + esc(x.n) + '"' + (l ? ' disabled' : '') + '>' +
+    '<label>Learning outcome (English)</label><textarea id="lS">' + esc(x.s) + '</textarea><label>' + L('LO शीर्षक (हिंदी)', 'LO title (Hindi)') + '</label><textarea id="lH">' + esc(x.h) + '</textarea>' +
+    '<div class="grid3"><div><label>' + L('कुल घंटे', 'Total h') + '</label><input id="lPh" type="number" step="0.1" value="' + esc(x.ph) + '"></div><div><label>' + L('थ्योरी', 'Theory') + '</label><input id="lTh" type="number" step="0.1" value="' + esc(x.th) + '"></div><div><label>' + L('प्रैक्टिकल', 'Practical') + '</label><input id="lPr" type="number" step="0.1" value="' + esc(x.prh) + '"></div></div>' +
+    '<label class="tick"><input type="checkbox" id="lHasPr"' + (x.pr ? ' checked' : '') + '> ' + L('प्रायोगिक LO', 'Has practical') + '</label>' +
+    '<label>' + L('थ्योरी टॉपिक (हर पंक्ति एक)', 'Theory topics (one per line)') + '</label><textarea id="lTt" class="big">' + esc(x.tt.join('\n')) + '</textarea><label>' + L('प्रायोगिक गतिविधियाँ (हर पंक्ति एक)', 'Practical activities (one per line)') + '</label><textarea id="lPa" class="big">' + esc(x.pa.join('\n')) + '</textarea>' +
+    '<label class="tick"><input type="checkbox" id="lAct"' + (x.active !== false ? ' checked' : '') + '> ' + L('सक्रिय', 'Active') + '</label>' +
+    '<div class="btns"><button class="btn ghost" id="lX">' + L('रद्द करें', 'Cancel') + '</button><button class="btn" id="lOk">' + L('सहेजें', 'Save') + '</button></div>', function (b) {
+    $('#lX', b).onclick = closeModal;
+    $('#lOk', b).onclick = function () {
+      var lines = function (id) { return $(id, b).value.split(/\n/).map(function (s) { return s.trim(); }).filter(Boolean); };
+      var row = { id: l ? l.id : '', jr: code, c: Number($('#lC', b).value), p: $('#lP', b).value, u: Number($('#lU', b).value), un: $('#lUn', b).value.trim(), n: Number($('#lN', b).value), s: $('#lS', b).value.trim(), h: $('#lH', b).value.trim(),
+        ph: $('#lPh', b).value, th: $('#lTh', b).value, prh: $('#lPr', b).value, pr: $('#lHasPr', b).checked, tt: lines('#lTt'), pa: lines('#lPa'), active: $('#lAct', b).checked };
+      if (!row.c || !row.u || !row.n || !row.s) return toast(L('कक्षा, इकाई, LO नं. और LO लिखें', 'Fill class, unit, LO no. and LO'));
+      if (Number(row.ph) < 0 || Number(row.th) < 0 || Number(row.prh) < 0) return toast(ERR.hours);
+      api('adminCurSave', { kind: 'lo', row: row }).then(function (r) { if (!r.ok) return fail(r); toast(L('सहेजा ✓ ', 'Saved ✓ ') + r.id); closeModal(); loadRole(code); });
+    };
+  });
+}
+function roleModal(j) {
+  modal('<h2>' + esc(j.code) + '</h2><label>' + L('जॉब रोल', 'Job role') + '</label><input id="jN" value="' + esc(j.name) + '"><label>' + L('सेक्टर', 'Sector') + '</label><input id="jS" value="' + esc(j.sector) + '"><label>QP</label><input id="jQ" value="' + esc(j.qp) + '"><label>' + L('पाठ्यक्रम वर्ष', 'Curriculum year') + '</label><input id="jY" value="' + esc(j.year) + '">' +
+    '<label>' + L('कक्षाएँ (जैसे 9,10)', 'Classes (e.g. 9,10)') + '</label><input id="jC" value="' + esc(j.classes.join(',')) + '"><label class="tick"><input type="checkbox" id="jA"' + (j.active ? ' checked' : '') + '> ' + L('सक्रिय', 'Active') + '</label>' +
+    '<div class="btns"><button class="btn ghost" id="jX">' + L('रद्द करें', 'Cancel') + '</button><button class="btn" id="jOk">' + L('सहेजें', 'Save') + '</button></div>', function (b) {
+    $('#jX', b).onclick = closeModal;
+    $('#jOk', b).onclick = function () { api('adminCurSave', { kind: 'role', row: { code: j.code, name: $('#jN', b).value.trim(), sector: $('#jS', b).value.trim(), qp: $('#jQ', b).value.trim(), year: $('#jY', b).value.trim(), classes: $('#jC', b).value.split(',').map(Number).filter(Boolean), active: $('#jA', b).checked } }).then(function (r) { if (!r.ok) return fail(r); toast('✓'); closeModal(); go('curriculum'); }); };
+  });
+}
+function versionsModal() {
+  api('adminCurVersions').then(function (r) {
+    modal('<h2>🕘 ' + L('पाठ्यक्रम संस्करण', 'Curriculum versions') + '</h2><p class="small">' + L('हर एक पूरी शीट की कॉपी है। वापस लाने से पहले अभी वाली की भी कॉपी बनती है।', 'Each is a full copy of the sheet. Restoring first saves a copy of the current one.') + '</p>' +
+      '<label>' + L('अभी एक कॉपी बनाएँ – नोट', 'Save a copy now – note') + '</label><div class="row" style="gap:8px"><input id="vN"><button class="btn sm" id="vSave">' + L('बनाएँ', 'Save') + '</button></div>' +
+      '<div class="tw" style="margin-top:10px"><table class="tbl"><tr><th>' + L('कब', 'When') + '</th><th>' + L('किसने', 'By') + '</th><th>' + L('नोट', 'Note') + '</th><th></th></tr>' + (r.rows || []).map(function (x) { return '<tr><td class="small">' + esc(x[0]) + '</td><td>' + esc(x[1]) + '</td><td class="small">' + esc(x[2]) + '</td><td><a href="' + esc(x[3]) + '" target="_blank" rel="noopener">↗</a> <button class="btn ghost sm" data-rs="' + esc(x[4]) + '">' + L('वापस लाएँ', 'Restore') + '</button></td></tr>'; }).join('') + '</table></div>' +
+      '<div class="btns"><button class="btn" id="vX">' + L('बंद करें', 'Close') + '</button></div>', function (b) {
+      $('#vX', b).onclick = closeModal;
+      $('#vSave', b).onclick = function () { api('adminCurVersionSave', { note: $('#vN', b).value }).then(function (x) { if (!x.ok) return fail(x); toast('✓'); versionsModal(); }); };
+      $$('[data-rs]', b).forEach(function (btn) { btn.onclick = function () { if (!confirm(L('यह संस्करण वापस लाएँ? सभी फ़ोन यही पाठ्यक्रम लेंगे।', 'Restore this version? All phones will take this curriculum.'))) return; api('adminCurRestore', { fileId: btn.dataset.rs }).then(function (x) { if (!x.ok) return fail(x); toast(L('वापस आया ✓', 'Restored ✓')); closeModal(); go('curriculum'); }); }; });
+    });
+  });
+}
+
+/* ---------------- complaint / suggestions ---------------- */
+var TK_ST = { Open: 'खुली|Open', Answered: 'जवाब दिया|Answered', Closed: 'बंद|Closed' };
+PAGE.tickets = function (pg) {
+  api('adminTickets').then(function (r) {
+    if (!r.ok) return fail(r); A.tickets = r.tickets;
+    var f = A.tf || 'Open', q = (A.tq || '').toLowerCase(), cnt = { all: r.tickets.length, Open: 0, Answered: 0, Closed: 0 };
+    r.tickets.forEach(function (t) { cnt[t.status] = (cnt[t.status] || 0) + 1; });
+    var cats = {}; r.tickets.forEach(function (t) { cats[t.cat] = (cats[t.cat] || 0) + 1; });
+    var list = r.tickets.filter(function (t) { return (f === 'all' || t.status === f) && (!q || [t.vt, t.vtName, t.district, t.subject, t.text, t.cat].join(' ').toLowerCase().indexOf(q) >= 0); });
+    pg.innerHTML = '<div class="card"><div class="row" style="gap:6px;flex-wrap:wrap">' + ['Open', 'Answered', 'Closed', 'all'].map(function (k) { return '<button class="chip' + (f === k ? ' on' : '') + '" data-tf="' + k + '">' + (k === 'all' ? L('सभी', 'All') : LL(TK_ST[k])) + ' (' + (cnt[k] || 0) + ')</button>'; }).join('') +
+      '<span style="flex:1"></span><input id="tQ" placeholder="🔍" value="' + esc(A.tq || '') + '" style="max-width:220px"><button class="btn ghost sm" id="tCsv">⬇ CSV</button></div>' +
+      '<p class="tiny muted" style="margin:8px 0 0">' + Object.keys(cats).map(function (c) { return esc(c) + ': ' + cats[c]; }).join(' · ') + '</p></div>' +
+      (list.length ? list.map(function (t) {
+        return '<div class="card" data-tk="' + esc(t.id) + '" style="cursor:pointer;border-left:4px solid ' + (t.status === 'Open' ? '#E7A740' : t.status === 'Answered' ? '#8fa3d6' : '#1E8481') + '"><div class="row between"><b>' + esc(t.subject) + '</b><span class="st-pill st-' + esc(t.status) + '">' + esc(LL(TK_ST[t.status] || t.status)) + '</span></div>' +
+          '<div class="small">' + esc(String(t.text).slice(0, 200)) + '</div><div class="tiny muted">' + esc(t.cat) + ' · ' + esc(t.vtName) + ' (' + esc(t.vt) + ') · ' + esc(t.district) + ' · ' + esc(t.vtp) + ' · ' + fmtIso(t.created) + ' · ' + t.msgs.length + L(' संदेश', ' messages') + '</div></div>';
+      }).join('') : '<div class="card muted">' + L('कुछ नहीं', 'Nothing') + '</div>');
+    $$('[data-tf]').forEach(function (b) { b.onclick = function () { A.tf = b.dataset.tf; PAGE.tickets(pg); }; });
+    $('#tQ').onchange = function () { A.tq = this.value; PAGE.tickets(pg); };
+    $('#tCsv').onclick = function () {
+      var rows = [['Ticket ID', 'VT', 'VT name', 'District', 'VTP', 'UDISE', 'Category', 'Subject', 'Text', 'Status', 'Created', 'Answered by', 'Answered at', 'Closed at', 'Thread']].concat(list.map(function (t) { return [t.id, t.vt, t.vtName, t.district, t.vtp, t.udise, t.cat, t.subject, t.text, t.status, t.created, t.answeredBy, t.answeredAt, t.closedAt, t.msgs.map(function (m) { return '[' + m.at + ' ' + m.role + '] ' + m.text; }).join(' || ')]; }));
+      var csv = '﻿' + rows.map(function (r2) { return r2.map(function (v) { v = String(v === undefined || v === null ? '' : v); return /[",\n]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v; }).join(','); }).join('\r\n');
+      var a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' })); a.download = 'VCT_complaints_suggestions.csv'; a.click();
+    };
+    $$('[data-tk]').forEach(function (c) { c.onclick = function () { ticketModal(c.dataset.tk, pg); }; });
+  });
+};
+function ticketModal(id, pg) {
+  var t = A.tickets.filter(function (x) { return x.id === id; })[0];
+  modal('<h2>' + esc(t.subject) + '</h2><p class="small"><span class="st-pill st-' + esc(t.status) + '">' + esc(LL(TK_ST[t.status] || t.status)) + '</span> ' + esc(t.cat) + ' · ' + esc(t.vtName) + ' (' + esc(t.vt) + ') · ' + esc(t.district) + ' · UDISE ' + esc(t.udise) + '</p>' +
+    (t.shot ? '<p class="small"><a href="' + esc(t.shot) + '" target="_blank" rel="noopener">📷 ' + L('स्क्रीनशॉट देखें', 'View screenshot') + ' ↗</a></p>' : '') +
+    '<div class="thread" style="max-height:45vh;overflow:auto">' + t.msgs.map(function (m) { return '<div class="msg' + (m.role === 'VT' ? '' : ' me') + '"><div class="w">' + esc(m.role === 'VT' ? 'VT ' + (t.vtName || t.vt) : m.name + ' · Admin') + ' · ' + fmtIso(m.at) + (m.action && m.action !== 'reply' && m.action !== 'created' && m.action !== 'answer' ? ' · ' + esc(m.action) : '') + '</div>' + esc(m.text) + '</div>'; }).join('') + '</div>' +
+    (t.status !== 'Closed' ? '<label>' + L('जवाब', 'Answer') + '</label><textarea id="tA" maxlength="1500"></textarea>' : '') +
+    '<div class="btns"><button class="btn ghost" id="tX">' + L('बंद करें', 'Close') + '</button>' + (t.status !== 'Closed' ? '<button class="btn" id="tSend">' + L('जवाब भेजें', 'Send answer') + '</button><button class="btn teal" id="tClose">✓ ' + L('जवाब भेजें और बंद करें', 'Answer and close') + '</button>' : '<button class="btn ghost" id="tRe">↺ ' + L('फिर खोलें', 'Reopen') + '</button>') + '</div>', function (b) {
+    $('#tX', b).onclick = closeModal;
+    function send(close, reopen) {
+      var txt = ($('#tA', b) || { value: '' }).value.trim(); if (!reopen && !close && txt.length < 2) return toast(L('जवाब लिखें', 'Write an answer'));
+      api('adminTicketReply', { id: t.id, text: txt || (reopen ? L('फिर खोला', 'Reopened') : L('बंद किया', 'Closed')), close: close, reopen: reopen }).then(function (r) { if (!r.ok) return fail(r); toast('✓'); closeModal(); PAGE.tickets(pg); });
+    }
+    var s1 = $('#tSend', b); if (s1) s1.onclick = function () { send(false); };
+    var s2 = $('#tClose', b); if (s2) s2.onclick = function () { send(true); };
+    var s3 = $('#tRe', b); if (s3) s3.onclick = function () { send(false, true); };
+  });
+}
+
+/* ---------------- comments (shared module) ---------------- */
+PAGE.comments = function (pg) { CM.render(pg); };
+
+/* ---------------- logs ---------------- */
+PAGE.logs = function (pg) {
+  var kind = A.logKind || 'change';
+  pg.innerHTML = '<div class="card"><div class="row" style="gap:6px"><button class="chip' + (kind === 'change' ? ' on' : '') + '" data-lk="change">' + L('बदलाव लॉग', 'Change log') + '</button><button class="chip' + (kind === 'login' ? ' on' : '') + '" data-lk="login">' + L('लॉगिन लॉग', 'Login log') + '</button></div></div><div id="lBox" class="card muted">…</div>';
+  $$('[data-lk]').forEach(function (b) { b.onclick = function () { A.logKind = b.dataset.lk; PAGE.logs(pg); }; });
+  api(kind === 'change' ? 'adminLog' : 'adminLoginLog', { limit: 500 }).then(function (r) {
+    var head = kind === 'change' ? [L('समय', 'Time'), 'User', L('स्रोत', 'Source'), L('क्षेत्र', 'Area'), 'Item', L('फ़ील्ड', 'Field'), L('पुराना', 'Old'), L('नया', 'New')] : [L('समय', 'Time'), 'App', 'User', L('भूमिका', 'Role'), L('परिणाम', 'Result'), L('विवरण', 'Detail')];
+    $('#lBox').className = 'card'; $('#lBox').innerHTML = '<div class="tw"><table class="tbl"><tr>' + head.map(function (h) { return '<th>' + esc(h) + '</th>'; }).join('') + '</tr>' + (r.rows || []).map(function (x) { return '<tr>' + x.map(function (v) { return '<td class="small">' + esc(v) + '</td>'; }).join('') + '</tr>'; }).join('') + '</table></div>';
+  });
+};
+
+/* ---------------- start ---------------- */
+window.addEventListener('DOMContentLoaded', function () {
+  document.documentElement.lang = LANG; $('#langBtn').textContent = LANG === 'hi' ? 'EN' : 'हि';
+  $('#langBtn').onclick = function () { LANG = LANG === 'hi' ? 'en' : 'hi'; localStorage.setItem('vct_admin_lang', LANG); location.reload(); };
+  $('#logoutBtn').onclick = function () { logout(); };
+  if ('serviceWorker' in navigator && location.protocol !== 'file:') navigator.serviceWorker.register('sw.js').catch(function () {});
+  if (!CFG || !/^https?:/.test(CFG.API_URL || '')) { render('<div class="splash">config.js में API_URL नहीं है – पहले Apps Script deploy करके URL डालें (START.md)।</div>'); return; }
+  try { var s = JSON.parse(sessionStorage.getItem('vct_admin') || 'null'); if (s) { A.user = s.user; A.token = s.token; } } catch (e) {}
+  if (A.user) shell(); else viewLogin();
+});

@@ -1,0 +1,49 @@
+<!DOCTYPE html>
+<html lang="hi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#5B1E6B">
+<meta name="robots" content="noindex">
+<title>VE कोर्स ट्रैकर – Admin</title>
+<link rel="icon" href="../icons/icon-192.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Lato:wght@400;700&family=Roboto+Slab:wght@500;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../css/app.css">
+<style>
+  body{padding-bottom:20px}
+  #topbar{background:#5B1E6B}
+  main{max-width:1180px}
+  .anav{display:flex;gap:6px;flex-wrap:wrap;margin:4px 0 14px}
+  .anav button{border:1.5px solid var(--primary);background:var(--card);color:var(--primary);border-radius:18px;padding:7px 14px;font:inherit;font-weight:700;cursor:pointer}
+  .anav button.on{background:var(--primary);color:#fff}
+  .anav .cnt{background:var(--red);color:#fff;border-radius:10px;padding:0 6px;font-size:.7rem;margin-left:4px}
+  .tbl{width:100%;border-collapse:collapse;font-size:.84rem}.tbl th{background:#EEF1F8;color:var(--primary);text-align:left;padding:7px 8px;position:sticky;top:0}.tbl td{padding:6px 8px;border-bottom:1px solid var(--line);vertical-align:top}
+  .tw{overflow:auto;max-height:65vh;border:1px solid var(--line);border-radius:8px}
+  .tbl input,.tbl select{min-height:34px;padding:5px 6px;font-size:.85rem}
+  .rule{display:grid;grid-template-columns:1fr 150px 90px;gap:10px;align-items:center;padding:8px 0;border-bottom:1px dashed var(--line)}
+  .rule .d{font-size:.75rem;color:var(--muted)} .rule.changed{background:#fff8e1}
+  .modal-box{max-width:820px}
+  textarea.big{min-height:140px;font-size:.85rem}
+  .sticky-act{position:sticky;bottom:0;background:var(--bg);padding:10px 0}
+  .chip{border:1.5px solid var(--line);background:#fff;border-radius:16px;padding:3px 10px;font-size:.78rem;cursor:pointer;font-weight:600}
+  .chip.on{background:var(--primary);color:#fff;border-color:var(--primary)}
+  .kv{display:grid;grid-template-columns:repeat(auto-fill,minmax(160px,1fr));gap:10px}
+  @media(max-width:640px){.rule{grid-template-columns:1fr 110px}.rule .def{display:none}}
+</style>
+</head>
+<body>
+<header id="topbar">
+  <div class="brand"><span class="brand-hi">VE कोर्स ट्रैकर – Admin</span><span class="brand-en" id="who">Admin App</span></div>
+  <div class="top-right"><button class="lang-btn" id="langBtn">EN</button><button class="sync-chip hidden" id="logoutBtn">⎋</button></div>
+</header>
+<main id="main"><div class="splash">लोड हो रहा है…</div></main>
+<div id="modal" class="modal hidden" role="dialog" aria-modal="true"><div class="modal-box" id="modalBox"></div></div>
+<div id="toast" class="toast hidden"></div>
+<script src="../config.js"></script>
+<script>window.VCTU_CACHE_PREFIX = 'vcta-';</script>
+<script src="../vctupdate.js"></script>
+<script src="../shared/comments.js"></script>
+<script src="admin.js"></script>
+</body>
+</html>

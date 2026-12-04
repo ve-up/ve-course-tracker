@@ -21,7 +21,7 @@
     <span id="netDot" class="net-dot" title="Network"></span>
     <button id="syncBtn" class="sync-chip" aria-label="Sync"><span id="syncCount">0</span> &#x21bb;</button>
     <button id="langBtn" class="lang-btn" aria-label="Language">EN</button>
-    <button id="menuBtn" class="icon-btn" aria-label="Menu">&#8942;</button>
+    <button id="menuBtn" class="icon-btn" aria-label="Settings">&#9881;</button>
   </div>
 </header>
 <main id="main" tabindex="-1"><div class="splash">VE कोर्स ट्रैकर<br><small>लोड हो रहा है…</small></div></main>
@@ -29,11 +29,16 @@
   <a href="#home" data-tab="home"><svg viewBox="0 0 24 24"><path d="M12 3 2 12h3v8h6v-6h2v6h6v-8h3z"/></svg><span data-l="होम|Home"></span></a>
   <a href="#entries" data-tab="entries"><svg viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8zm-1 7V3.5L18.5 9zM8 13h8v2H8zm0 4h8v2H8z"/></svg><span data-l="मेरी एंट्री|My entries"></span></a>
   <a href="#progress" data-tab="progress"><svg viewBox="0 0 24 24"><path d="M3 13h4v8H3zm7-6h4v14h-4zm7-4h4v18h-4z"/></svg><span data-l="प्रगति|Progress"></span></a>
+  <a href="#settings" data-tab="settings"><svg viewBox="0 0 24 24"><path d="M19.4 13a7.5 7.5 0 0 0 0-2l2.1-1.6-2-3.5-2.5 1a7.6 7.6 0 0 0-1.7-1l-.4-2.6h-4l-.4 2.6a7.6 7.6 0 0 0-1.7 1l-2.5-1-2 3.5L4.6 11a7.5 7.5 0 0 0 0 2l-2.1 1.6 2 3.5 2.5-1a7.6 7.6 0 0 0 1.7 1l.4 2.6h4l.4-2.6a7.6 7.6 0 0 0 1.7-1l2.5 1 2-3.5zM12 15.5A3.5 3.5 0 1 1 12 8.5a3.5 3.5 0 0 1 0 7z"/></svg><span data-l="सेटिंग्स|Settings"></span></a>
 </nav>
 <div id="modal" class="modal hidden" role="dialog" aria-modal="true"><div class="modal-box" id="modalBox"></div></div>
 <div id="toast" class="toast hidden"></div>
 <script src="config.js"></script>
 <script src="js/engine.js"></script>
+<script src="js/stats.js"></script>
 <script src="js/app.js"></script>
+<script src="js/more.js"></script>
+<script>window.VCTU_CACHE_PREFIX = 'vct-';</script>
+<script src="vctupdate.js"></script>
 </body>
 </html>

@@ -1,6 +1,6 @@
 /* VE Course Tracker – service worker (works offline) */
-var VERSION = 'vct-v1.0.0';
-var SHELL = ['./', 'index.html', 'config.js', 'css/app.css', 'js/engine.js', 'js/app.js', 'manifest.webmanifest', 'icons/icon-192.png', 'icons/icon-512.png',
+var VERSION = 'vct-v2.0.0';
+var SHELL = ['./', 'index.html', 'config.js', 'css/app.css', 'js/engine.js', 'js/stats.js', 'js/app.js', 'js/more.js', 'vctupdate.js', 'manifest.webmanifest', 'icons/icon-192.png', 'icons/icon-512.png',
   'data/jobroles.json', 'data/vtps.json', 'data/schools.json'];
 
 self.addEventListener('install', function (e) {
@@ -14,6 +14,7 @@ self.addEventListener('fetch', function (e) {
   if (req.method !== 'GET') return;                                   // API calls (POST) go straight to the network
   if (/script\.google|googleusercontent|drive\.google/.test(url.hostname)) return;
   var same = url.origin === self.location.origin;
+  if (same && /\/(admin|dashboard)\//.test(url.pathname)) return;   // Admin & Dashboard have their own service workers
   if (same || /fonts\.(googleapis|gstatic)\.com/.test(url.hostname)) {
     // cache first, refresh in the background; curriculum files are cached the first time they are opened
     e.respondWith(caches.open(VERSION).then(function (c) {

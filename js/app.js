@@ -8,9 +8,28 @@ var $$ = function (s, r) { return Array.prototype.slice.call((r || document).que
 
 /* ---------- rules (same defaults as Kaushal Pragati; no session photo in this app, so the photo check is off) ---------- */
 var RULES = { verify_hours_pct: 50, verify_tick_pct: 60, verify_practical_pct: 50, verify_photo_required: false, credit_cap_pct: 80, rush_pct: 50, drag_pct: 150,
-  w4_theory_streak: 3, attendance_warn_pct: 50, min_void_reason_chars: 5, max_periods: 4 };
+  w4_theory_streak: 3, attendance_warn_pct: 50, min_void_reason_chars: 5, max_periods: 4, backdate_days: CFG.BACKDATE_DAYS, late_hour: CFG.LATE_HOUR,
+  pace_green: 90, pace_amber: 70, practical_share_warn: 35, term_start_default: '04-01', term_end_default: '02-28', reminder_hours: 48, offline_login_days: CFG.OFFLINE_LOGIN_DAYS,
+  checkin_gps_required: true, checkin_required: true, comment_overdue_days: 3, vt_notice: '' };
+var DEFAULT_RULES = Object.assign({}, RULES);
 var NOT_HELD = [['Holiday', 'अवकाश|Holiday'], ['Exam', 'परीक्षा|Exam'], ['VT leave', 'VT अवकाश पर|VT on leave'], ['VT other duty', 'VT अन्य ड्यूटी पर|VT on other duty'], ['No students', 'छात्र उपस्थित नहीं|No students'], ['Lab not available', 'लैब/कक्ष उपलब्ध नहीं|Lab not available'], ['Event', 'कार्यक्रम / समारोह|Function / event'], ['Half day', 'आधा दिन (कक्षा नहीं लगी)|Half day (class not held)'], ['Other', 'अन्य|Other']];
-var CARD_TYPES = [['th', 'थ्योरी|Theory'], ['pr', 'प्रैक्टिकल|Practical'], ['mix', 'आधा-आधा|Half-half'], ['rev', 'दोहराना|Revision']];
+var CARD_TYPES = [['th', 'थ्योरी|Theory'], ['pr', 'प्रैक्टिकल|Practical'], ['mix', 'आधा-आधा|Half-half'], ['rev', 'उपचारात्मक|Remedial']];
+var CARD_NOTES = {
+  th: 'पूरा पीरियड इस LO के थ्योरी घंटों में जुड़ेगा।|The whole period adds to this LO\'s theory hours.',
+  pr: 'पूरा पीरियड इस LO के प्रैक्टिकल घंटों में जुड़ेगा।|The whole period adds to this LO\'s practical hours.',
+  mix: 'पीरियड का आधा समय थ्योरी में और आधा समय प्रैक्टिकल में जुड़ेगा।|Half the period adds to theory and half to practical.',
+  rev: 'कमज़ोर छात्रों को पहले पढ़ाया LO दोबारा पढ़ाया – घंटे प्रगति में नहीं जुड़ेंगे; कितने छात्रों को पढ़ाया, नीचे भरें।|Already-taught LO re-taught to weak students – hours do NOT add to progress; enter how many students below.'
+};
+var COMPLAINT_CATS = [['App problem', 'ऐप में समस्या|App problem'], ['Login', 'लॉगिन / पासवर्ड|Login / password'], ['Curriculum', 'पाठ्यक्रम / LO|Curriculum / LO'], ['Complaint', 'शिकायत|Complaint'], ['Suggestion', 'सुझाव|Suggestion'], ['Other', 'अन्य|Other']];
+var LISTS = {};
+function applyLists(l) {
+  LISTS = l || {};
+  var nh = (LISTS.not_held_reasons || []).filter(function (x) { return x.active !== false; });
+  if (nh.length) NOT_HELD = nh.map(function (x) { return [x.code, x.hi + '|' + (x.en || x.hi)]; });
+  var cc = (LISTS.complaint_categories || []).filter(function (x) { return x.active !== false; });
+  if (cc.length) COMPLAINT_CATS = cc.map(function (x) { return [x.code, x.hi + '|' + (x.en || x.hi)]; });
+}
+function applyRules(r) { RULES = Object.assign({}, DEFAULT_RULES, r || {}, { verify_photo_required: false }); }
 
 /* ---------- language ---------- */
 var LANG = localStorage.getItem('vct_lang') || 'hi';
@@ -71,17 +90,46 @@ function kvSet(k, v) { return DB.put('kv', { id: k, v: v }); }
 var S = { user: null, profile: null, sections: [], forms: [], checkins: [], outbox: [], cur: {}, jobroles: [], vtps: [], schools: null, syncing: false, authError: false, lastSync: null };
 var LOGGED_IN = false;
 function loadState() {
-  return Promise.all([kvGet('user'), kvGet('profile'), DB.all('sections'), DB.all('forms'), DB.all('checkins'), DB.all('outbox'), DB.all('cur'), kvGet('lastSync')]).then(function (r) {
+  return Promise.all([kvGet('user'), kvGet('profile'), DB.all('sections'), DB.all('forms'), DB.all('checkins'), DB.all('outbox'), DB.all('cur'), kvGet('lastSync'), kvGet('inbox')]).then(function (r) {
     S.user = r[0]; S.profile = r[1]; S.sections = r[2]; S.forms = r[3]; S.checkins = r[4];
-    S.outbox = r[5].sort(function (a, b) { return a.seq - b.seq; }); S.cur = {}; r[6].forEach(function (c) { S.cur[c.id] = c; }); S.lastSync = r[7];
+    S.outbox = r[5].sort(function (a, b) { return a.seq - b.seq; }); S.cur = {}; r[6].forEach(function (c) { S.cur[c.id] = c; }); S.lastSync = r[7]; S.inbox = r[8] || { comments: [], tickets: [] };
   });
 }
 function getJSON(url) { return fetch(url, { cache: 'no-cache' }).then(function (r) { if (!r.ok) throw new Error(r.status); return r.json(); }); }
-function loadStatic() { return Promise.all([getJSON('data/jobroles.json'), getJSON('data/vtps.json')]).then(function (r) { S.jobroles = r[0].filter(function (j) { return j.active !== false; }); S.vtps = r[1]; }); }
+/* job roles, rules and lists: from the server (Admin app / VCT Curriculum Master) once received, else the copy bundled with the app */
+function loadStatic() {
+  return Promise.all([getJSON('data/jobroles.json'), getJSON('data/vtps.json'), kvGet('srv')]).then(function (r) {
+    var srv = r[2] || {};
+    S.srv = srv; S.jobroles = (srv.jobroles && srv.jobroles.length ? srv.jobroles : r[0]).filter(function (j) { return j.active !== false; }); S.vtps = r[1];
+    applyRules(srv.rules); applyLists(srv.lists);
+  });
+}
+/* v2.0: one call brings rules, lists, job roles and the curriculum of my job roles (only what changed) */
+function bootstrap(force) {
+  if (!apiReady() || !S.user || S.user.demo || !isOnline() || S.authError) return Promise.resolve(false);
+  var srv = S.srv || {}, codes = {}; mySections().forEach(function (s) { codes[s.jr] = 1; });
+  return api('bootstrap', { rulesVer: force ? '' : srv.rulesVer, curVer: force ? '' : srv.curVer, codes: Object.keys(codes) }, 60000).then(function (r) {
+    if (!r || !r.ok) return false;
+    var ch = [];
+    if (r.rules) { srv.rules = r.rules; srv.lists = r.lists; srv.rulesVer = r.rulesVer; applyRules(r.rules); applyLists(r.lists); }
+    if (r.jobroles) { srv.jobroles = r.jobroles; srv.curVer = r.curVer; S.jobroles = r.jobroles.filter(function (j) { return j.active !== false; }); }
+    Object.keys(r.cur || {}).forEach(function (code) { var c = r.cur[code]; c.id = code; c.ver = r.curVer; S.cur[code] = c; ch.push(DB.put('cur', c)); });
+    S.srv = srv; ch.push(kvSet('srv', srv));
+    return Promise.all(ch).then(function () { return true; });
+  }).catch(function () { return false; });
+}
 function loadSchools() { if (S.schools) return Promise.resolve(S.schools); return getJSON('data/schools.json').then(function (s) { S.schools = s; return s; }); }
 function role(code) { return S.jobroles.filter(function (j) { return j.code === code; })[0]; }
 function ensureCurriculum(code) {
   if (S.cur[code]) return Promise.resolve(S.cur[code]);
+  var srvCur = S.srv && S.srv.curVer && apiReady() && isOnline() && S.user && !S.user.demo;
+  if (srvCur) return api('bootstrap', { rulesVer: S.srv.rulesVer, curVer: '', codes: [code] }, 60000).then(function (r) {
+    var c = r && r.ok && r.cur && r.cur[code]; if (!c) throw new Error('cur');
+    c.id = code; c.ver = r.curVer; S.cur[code] = c; return DB.put('cur', c).then(function () { return c; });
+  }).catch(function () { return bundledCur(code); });
+  return bundledCur(code);
+}
+function bundledCur(code) {
   return getJSON('data/cur/' + code + '.json').then(function (c) { c.id = code; S.cur[code] = c; return DB.put('cur', c).then(function () { return c; }); });
 }
 function ensureAllCurricula() { var c = {}; mySections().forEach(function (s) { c[s.jr] = 1; }); return Promise.all(Object.keys(c).map(ensureCurriculum)); }
@@ -94,7 +142,7 @@ function sessionsOf(sec, exceptId) {
 }
 function entryFor(sec, date) { return S.forms.filter(function (f) { return f.type === 'session' && f.status === 'submitted' && f.secId === sec.id && f.date === date; })[0]; }
 function checkinToday() { var t = today(); return S.checkins.filter(function (c) { return c.date === t; })[0]; }
-function isSetupDone() { return !!(S.profile && S.profile.setupDone && S.profile.udise && mySections().length); }
+function isSetupDone() { return !!(S.profile && S.profile.udise && mySections().length); }
 
 /* ---------- LO table (KP engine) ---------- */
 var ST_NAME = { v: 'verified', c: 'claimed', g: 'going', s: 'started', n: 'not' };
@@ -158,7 +206,7 @@ function syncNow(manual) {
     else if (manual && S.user && S.user.demo) toast(L('डेमो मोड – सर्वर नहीं जुड़ा', 'Demo mode – no server'));
     return Promise.resolve();
   }
-  if (!S.outbox.length) { if (manual) toast(L('सब कुछ sync है ✓', 'Everything is synced ✓')); return Promise.resolve(); }
+  if (!S.outbox.length) { if (manual) toast(L('सब कुछ sync है ✓', 'Everything is synced ✓')); return fetchInbox().then(function () { if (curTab() === 'home') viewHome(); }); }
   S.syncing = true; updateTopbar();
   var failed = false;
   function next() {
@@ -186,6 +234,7 @@ function syncNow(manual) {
   }
   return next().catch(function () {}).then(function () {
     S.syncing = false; S.lastSync = Date.now(); kvSet('lastSync', S.lastSync); updateTopbar();
+    fetchInbox().then(function () { var tt = curTab(); if (tt === 'home') viewHome(); });
     if (manual) toast(S.outbox.length ? L('कुछ रिकॉर्ड बाकी हैं, बाद में फिर कोशिश होगी', 'Some records pending, will retry') : L('Sync पूरा ✓', 'Sync complete ✓'));
     var t = curTab(); if (t === 'home' || t === 'entries') handleRoute();
   });
@@ -194,6 +243,7 @@ function afterSynced(it, res) {
   if (it.kind !== 'record' || !it.ref) return Promise.resolve();
   var rec = findRecord(it.ref); if (!rec) return Promise.resolve();
   rec.sync = 'synced'; if (res.dupOf) rec.serverDup = res.dupOf;
+  if (res.urls && res.urls.shot && rec.shot && String(rec.shot).indexOf('data:') === 0) rec.shot = res.urls.shot;
   if (res.urls && res.urls.selfie && rec.selfie && String(rec.selfie).indexOf('data:') === 0) rec.selfie = res.urls.selfie;   // free phone storage
   return DB.put(it.ref.store, rec);
 }
@@ -201,7 +251,7 @@ function saveMasters(kind, rows) { return enqueue({ kind: 'master', mkind: kind,
 function saveForm(f) { var i = S.forms.findIndex(function (x) { return x.id === f.id; }); if (i >= 0) S.forms[i] = f; else S.forms.push(f); return DB.put('forms', f); }
 
 /* ---------- UI helpers ---------- */
-function render(html) { var m = $('#main'); m.innerHTML = html; window.scrollTo(0, 0); return m; }
+function render(html) { var m = $('#main'); m.innerHTML = html; window.scrollTo(0, 0); var fb = $('#fBack', m); if (fb) fb.onclick = function () { route('#home'); }; return m; }
 function toast(msg, ms) { var t = $('#toast'); t.textContent = msg; t.classList.remove('hidden'); clearTimeout(t._h); t._h = setTimeout(function () { t.classList.add('hidden'); }, ms || 2600); }
 function modal(html, onMount) { var m = $('#modal'); $('#modalBox').innerHTML = html; m.classList.remove('hidden'); m.onclick = function (e) { if (e.target === m) closeModal(); }; if (onMount) onMount($('#modalBox')); }
 function closeModal() { $('#modal').classList.add('hidden'); $('#modalBox').innerHTML = ''; $('#modalBox').classList.remove('sheet'); }
@@ -227,6 +277,14 @@ function updateTopbar() {
   $('#syncCount').textContent = S.syncing ? '…' : S.outbox.length;
   $('#syncBtn').style.background = S.authError ? '#7E1B1E' : (S.outbox.length ? 'rgba(231,167,64,.85)' : 'rgba(255,255,255,.15)');
 }
+/* v2.0: "← back" on every form; asks before throwing away what was filled */
+function formHead(title, help) { return '<div class="fhead"><button type="button" class="btn ghost sm" id="fBack">← ' + L('वापस', 'Back') + '</button><h1>' + esc(title) + '</h1></div>'; }
+function leaveForm(isDirty, to) {
+  var go = function () { if (to) route(to); else if (history.length > 1 && S._prevHash) history.back(); else route('#home'); };
+  if (!isDirty || !isDirty()) return go();
+  confirmBox(L('वापस जाएँ?', 'Go back?'), '<p>' + L('भरा हुआ डेटा हट जाएगा, क्या वापस जाएँ?', 'What you filled will be lost. Go back?') + '</p>', L('हाँ, वापस जाएँ', 'Yes, go back'), 'red').then(function (ok) { if (ok) go(); });
+}
+function bindFormHead(isDirty, to) { var b = $('#fBack'); if (b) b.onclick = function () { leaveForm(isDirty, to); }; }
 function bar(p, cls) { p = Math.max(0, Math.min(100, p || 0)); return '<div class="bar ' + (cls || '') + '"><i style="width:' + p + '%"></i></div>'; }
 function opt(v, label, sel) { return '<option value="' + esc(v) + '"' + (String(sel) === String(v) ? ' selected' : '') + '>' + esc(label) + '</option>'; }
 function stepper(id, val, min, max, step) {
@@ -347,7 +405,7 @@ function offlineLogin(uid, h) {
   var u = S.user;
   if (!u || u.uid.toLowerCase() !== uid.toLowerCase()) throw new Error(L('इस फ़ोन पर पहली बार लॉगिन के लिए इंटरनेट चाहिए', 'Internet is needed for the first login on this phone'));
   if (u.offHash !== h) throw new Error(L('यूज़र आईडी या पासवर्ड गलत है', 'Wrong user ID or password'));
-  if (Date.now() - (u.lastOnline || 0) > CFG.OFFLINE_LOGIN_DAYS * 864e5) throw new Error(L(CFG.OFFLINE_LOGIN_DAYS + ' दिन से online लॉगिन नहीं हुआ – इंटरनेट चालू करें', 'No online login for ' + CFG.OFFLINE_LOGIN_DAYS + ' days – please connect'));
+  if (Date.now() - (u.lastOnline || 0) > RULES.offline_login_days * 864e5) throw new Error(L(RULES.offline_login_days + ' दिन से online लॉगिन नहीं हुआ – इंटरनेट चालू करें', 'No online login for ' + RULES.offline_login_days + ' days – please connect'));
   return finishLogin(Object.assign({}, u), true);
 }
 function finishLogin(u, offline) {
@@ -358,6 +416,7 @@ function finishLogin(u, offline) {
   }
   return p.then(function () { S.user = u; S.authError = false; return kvSet('user', u); }).then(function () { return kvSet('session', true); })
     .then(function () { if (!offline && !u.demo && !S.forms.length && !S.sections.length) return restoreFromServer(); })
+    .then(function () { if (!offline && !u.demo) return Promise.all([bootstrap(), fetchInbox()]); })
     .then(function () { return ensureAllCurricula().catch(function () {}); })
     .then(function () { LOGGED_IN = true; toast(L('स्वागत है, ', 'Welcome, ') + ((S.profile && S.profile.name) || u.name)); route(isSetupDone() ? '#home' : '#setup'); syncNow(); });
 }
@@ -379,7 +438,7 @@ function viewSetup() {
   $('#bottomnav').classList.toggle('hidden', !isSetupDone());
   var p = S.profile || { name: S.user.name || '', mobile: S.user.mobile || '' };
   var locked = !!(p.udise && S.forms.length), secs = mySections();
-  render('<h1>' + L('मेरी जानकारी', 'My details') + '</h1>' + (!isSetupDone() ? '<p class="small muted">' + L('सिर्फ़ एक बार भरना है। बाद में ⋮ मेनू से बदल सकते हैं।', 'Fill only once. You can change it later from the ⋮ menu.') + '</p>' : '') +
+  render((isSetupDone() ? formHead(L('मेरी जानकारी', 'My details')) : '<h1>' + L('मेरी जानकारी', 'My details') + '</h1>') + (!isSetupDone() ? '<p class="small muted">' + L('सिर्फ़ एक बार भरना है। बाद में सेटिंग्स से बदल सकते हैं।', 'Fill only once. You can change it later from Settings.') + '</p>' : '') +
     '<div class="card"><div class="q"><span class="stepno">1</span>' + L('आप', 'You') + '</div>' +
     '<label>' + L('नाम', 'Name') + ' <span class="req">*</span></label><input id="pName" maxlength="80" value="' + esc(p.name) + '">' +
     '<label>' + L('मोबाइल नंबर', 'Mobile number') + ' <span class="req">*</span></label><input id="pMob" inputmode="numeric" maxlength="10" value="' + esc(p.mobile) + '">' +
@@ -391,7 +450,10 @@ function viewSetup() {
     (secs.length ? secs.map(function (s) { return '<div class="list-item"><div class="grow"><b>' + esc(secLabel(s)) + '</b><div class="tiny muted">' + L('पीरियड/सप्ताह ', 'Periods/week ') + s.ppw + ' × ' + s.mpp + L(' मि.', ' min') + ' · ' + L('नामांकन ', 'Enrolled ') + L('बालक ', 'B ') + s.enB + ' / ' + L('बालिका ', 'G ') + s.enG + '</div></div><button class="btn ghost sm" data-edit="' + s.id + '">' + L('बदलें', 'Edit') + '</button></div>'; }).join('')
       : '<p class="small muted">' + L('जिन कक्षा-सेक्शन को आप VE पढ़ाते हैं, उन्हें जोड़ें।', 'Add each class-section where you teach VE.') + '</p>') +
     '<button class="btn teal block" id="secAdd" style="margin-top:10px">＋ ' + L('कक्षा जोड़ें', 'Add class') + '</button></div>' +
-    '<button class="btn block" id="pSave" style="min-height:54px">' + (isSetupDone() ? L('सहेजें', 'Save') : L('सहेजें और शुरू करें', 'Save and start')) + ' →</button>');
+    (isSetupDone() ? '<div class="submit-bar two"><button class="btn ghost" id="pCancel">✕ ' + L('रद्द करें', 'Cancel') + '</button><button class="btn" id="pSave">' + L('सहेजें', 'Save') + ' →</button></div>' : '<button class="btn block" id="pSave" style="min-height:54px">' + L('सहेजें और शुरू करें', 'Save and start') + ' →</button>'));
+  var setupDirty = function () { var d = collectProfile(), p0 = S.profile || {}; return !!S._draftSchool || d.name !== (p0.name || '') || d.mobile !== (p0.mobile || '') || d.vtp !== (p0.vtp || ''); };
+  var cancelSetup = function () { leaveForm(setupDirty, '#settings'); var r = location.hash; setTimeout(function () { if (location.hash !== r) { S._draftProfile = null; S._draftSchool = null; } }, 50); };
+  if (isSetupDone()) { $('#fBack').onclick = cancelSetup; $('#pCancel').onclick = cancelSetup; }
   var picked = S._draftSchool || (p.udise ? { udise: p.udise, school: p.school, district: p.district, block: p.block, blockByVt: p.blockByVt } : null);
   var pp = picked ? Object.assign({}, p, { udise: picked.udise, district: picked.district, blockByVt: picked.blockByVt }) : p;
   if (!locked) loadSchools().then(function (list) { schoolPicker(list, pp, function (s) { picked = s; S._draftSchool = s; }); }).catch(function () { $('#schoolPick').innerHTML = '<div class="alert err">' + L('स्कूल सूची लोड नहीं हुई – इंटरनेट जाँचें', 'Could not load school list – check internet') + '</div>'; });
@@ -408,13 +470,13 @@ function viewSetup() {
     if (!picked.block && !picked.blockByVt) return toast(L('अपना ब्लॉक चुनें', 'Select your block'));
     if (!mySections().length) return toast(L('कम से कम एक कक्षा जोड़ें', 'Add at least one class'));
     if (!needOnline()) return;
-    var np = Object.assign({}, p, d, { udise: picked.udise, school: picked.school, district: picked.district, block: picked.block || picked.blockByVt, blockByVt: picked.blockByVt || '', setupDone: true, updated: Date.now() });
+    var np = Object.assign({}, p, d, { udise: picked.udise, school: picked.school, district: picked.district, block: picked.block || picked.blockByVt, blockByVt: picked.blockByVt || '', setupDone: true, created: p.created || Date.now(), updated: Date.now() });
     S.profile = np; S._draftProfile = null; S._draftSchool = null; S.schools = null;
     var fix = mySections().filter(function (s) { return s.udise !== np.udise; });
     fix.forEach(function (s) { s.udise = np.udise; });
     kvSet('profile', np).then(function () { return saveMasters('profile', [np]); })
       .then(function () { if (fix.length) return DB.putMany('sections', fix).then(function () { return saveMasters('sections', fix); }); })
-      .then(ensureAllCurricula).then(function () { toast(L('सहेजा ✓', 'Saved ✓')); route('#home'); }, function () { toast(L('पाठ्यक्रम लोड नहीं हुआ – इंटरनेट जाँचें', 'Curriculum did not load – check internet')); });
+      .then(function () { return bootstrap(); }).then(ensureAllCurricula).then(function () { toast(L('सहेजा ✓', 'Saved ✓')); route('#home'); }, function () { toast(L('पाठ्यक्रम लोड नहीं हुआ – इंटरनेट जाँचें', 'Curriculum did not load – check internet')); });
   };
 }
 function blocksOf(list, district) { var b = {}; list.forEach(function (s) { if (s[2] === district && s[3]) b[s[3]] = 1; }); return Object.keys(b).sort(); }
@@ -466,6 +528,10 @@ function sectionModal(s, school) {
     '<label>' + L('VE में नामांकित छात्र', 'Students enrolled in VE') + '</label>' +
     '<div class="stp-row"><span class="lbl">👦 ' + L('बालक', 'Boys') + '</span>' + stepper('mEnB', s ? s.enB : 0, 0, 150) + '</div>' +
     '<div class="stp-row"><span class="lbl">👧 ' + L('बालिका', 'Girls') + '</span>' + stepper('mEnG', s ? s.enG : 0, 0, 150) + '</div>' +
+    '<details' + (s && s.termStart ? ' open' : '') + ' style="margin-top:8px"><summary class="small">📅 ' + L('सत्र तिथियाँ (राज्य डिफ़ॉल्ट: ', 'Term dates (state default: ') + esc(termDefaultText()) + ')</summary>' +
+    '<p class="tiny muted">' + L('सिर्फ़ तभी बदलें जब इस कक्षा का सत्र राज्य की तिथियों से अलग हो। कारण लिखना ज़रूरी है।', 'Change only if this class\'s term differs from the state dates. A reason is required.') + '</p>' +
+    '<div class="grid2"><div><label>' + L('आरंभ', 'Start') + '</label><input type="date" id="mTs" value="' + esc(s && s.termStart || '') + '"></div><div><label>' + L('समाप्ति', 'End') + '</label><input type="date" id="mTe" value="' + esc(s && s.termEnd || '') + '"></div></div>' +
+    '<label>' + L('कारण', 'Reason') + '</label><input id="mTr" maxlength="100" value="' + esc(s && s.termReason || '') + '"></details>' +
     '<div class="btns"><button class="btn ghost" id="mNo">' + L('रद्द करें', 'Cancel') + '</button><button class="btn" id="mOk">' + L('सहेजें', 'Save') + '</button></div>' +
     (s && !hasData ? '<button class="btn red block sm" id="mDel" style="margin-top:8px">✕ ' + L('यह कक्षा हटाएँ', 'Remove this class') + '</button>' : ''), function (b) {
     bindSteppers(b);
@@ -490,10 +556,14 @@ function sectionModal(s, school) {
       if (!d.jr || !d.cls || !d.sec) return toast(L('सेक्टर, जॉब रोल, कक्षा और सेक्शन चुनें', 'Choose sector, job role, class and section'));
       if (!(ppw >= 1 && ppw <= 20) || !(mpp >= 20 && mpp <= 90)) return toast(L('पीरियड 1–20 और मिनट 20–90 के बीच भरें', 'Periods 1–20 and minutes 20–90'));
       if (enB + enG < 1) return toast(L('नामांकित छात्रों की संख्या भरें', 'Enter the number of enrolled students'));
+      var ts = $('#mTs', b).value, te = $('#mTe', b).value, tr = $('#mTr', b).value.trim();
+      if ((ts || te) && !(ts && te)) return toast(L('सत्र की आरंभ और समाप्ति दोनों तिथियाँ भरें', 'Enter both term start and end'));
+      if (ts && te && te <= ts) return toast(L('समाप्ति तिथि आरंभ के बाद होनी चाहिए', 'End must be after start'));
+      if (ts && tr.length < 5) return toast(L('सत्र तिथि बदलने का कारण लिखें', 'Write why the term dates differ'));
       var dup = mySections().filter(function (x) { return x.jr === d.jr && Number(x.cls) === Number(d.cls) && x.sec === d.sec && (!s || x.id !== s.id); })[0];
       if (dup) return toast(L('यह कक्षा पहले से जुड़ी है', 'This class already exists'));
       var j = role(d.jr), rec = s || { id: S.user.uid + '-S' + uid36(), created: Date.now(), ay: academicYear(), vt: S.user.uid };
-      Object.assign(rec, { udise: school.udise, jr: d.jr, jrName: j.name, sector: j.sector, cls: Number(d.cls), sec: d.sec, ppw: ppw, mpp: mpp, enB: enB, enG: enG, active: true, updated: Date.now() });
+      Object.assign(rec, { udise: school.udise, jr: d.jr, jrName: j.name, sector: j.sector, cls: Number(d.cls), sec: d.sec, ppw: ppw, mpp: mpp, enB: enB, enG: enG, termStart: ts || '', termEnd: te || '', termReason: ts ? tr : '', active: true, updated: Date.now() });
       if (!s) S.sections.push(rec);
       ensureCurriculum(d.jr).catch(function () {}).then(function () { return DB.put('sections', rec); }).then(function () { return saveMasters('sections', [rec]); }).then(function () { closeModal(); viewSetup(); });
     };
@@ -504,8 +574,9 @@ function sectionModal(s, school) {
 function viewHome() {
   if (!isSetupDone()) return route('#setup');
   var ci = checkinToday(), t = today(), dates = [];
-  for (var i = 1; i <= CFG.BACKDATE_DAYS; i++) dates.push(addDays(t, -i));
+  for (var i = 1; i <= RULES.backdate_days; i++) dates.push(addDays(t, -i));
   var h = '<p class="small muted" style="margin:2px 0 8px">' + wday(t) + ', ' + fmtDate(t) + ' · ' + esc(S.profile.school) + '</p>' +
+    (RULES.vt_notice ? '<div class="alert">📢 ' + esc(RULES.vt_notice) + '</div>' : '') + homeCommentsHtml() +
     (ci ? '<button class="big done" id="hCi"><span class="ic">✅</span><span>' + L('आज का Check-in हो गया', 'Checked in today') + '<small>' + esc(ci.time) + (ci.sync === 'synced' ? ' · synced' : ' · ' + L('sync बाकी', 'sync pending')) + '</small></span></button>'
       : '<button class="big" id="hCi"><span class="ic">📍</span><span>' + L('आज का Check-in करें', 'Check in for today') + '<small>' + L('सेल्फ़ी + लोकेशन', 'Selfie + location') + '</small></span></button>') +
     '<h2 style="margin-top:18px">' + L('मेरी कक्षाएँ – आज का सत्र', 'My classes – today\'s session') + '</h2>';
@@ -517,7 +588,10 @@ function viewHome() {
         : '<button class="btn block" data-new="' + s.id + '|' + t + '">＋ ' + L('आज का सत्र भरें', 'Fill today\'s session') + '</button>') +
       (missed.length ? '<div class="miss">' + L('बाकी: ', 'Pending: ') + missed.map(function (d) { return '<a href="#" data-new="' + s.id + '|' + d + '">' + wday(d) + ' ' + fmtDate(d).slice(0, 5) + '</a>'; }).join(' · ') + '</div>' : '') + '</div>';
   });
+  h += '<button class="btn ghost block" id="hDaily" style="margin-top:4px">📋 ' + L('दैनिक सारांश – WhatsApp / PDF', 'Daily summary – WhatsApp / PDF') + '</button>';
   render(h);
+  $('#hDaily').onclick = dailySummaryModal;
+  $$('[data-cm]').forEach(function (r) { r.onclick = function () { commentModal(r.dataset.cm); }; });
   $('#hCi').onclick = function () { route('#checkin'); };
   $$('[data-new]').forEach(function (b) { b.onclick = function (ev) { ev.preventDefault(); var p = b.dataset.new.split('|'); S._newSes = { secId: p[0], date: p[1] }; route('#session'); }; });
 }
@@ -526,16 +600,18 @@ function viewHome() {
 function viewCheckin() {
   if (!isSetupDone()) return route('#setup');
   var ci = checkinToday();
-  if (ci) return render('<h1>' + L('आज का Check-in', 'Today\'s check-in') + '</h1><div class="card"><div class="alert ok">✓ ' + L('आज ' + ci.time + ' बजे Check-in हो चुका है', 'Checked in today at ' + ci.time) + '</div>' +
+  if (ci) return render(formHead(L('आज का Check-in', 'Today\'s check-in')) + '<div class="card"><div class="alert ok">✓ ' + L('आज ' + ci.time + ' बजे Check-in हो चुका है', 'Checked in today at ' + ci.time) + '</div>' +
     (ci.selfie ? '<img class="photo-prev" src="' + esc(ci.selfie) + '" alt="selfie" onerror="this.remove()">' : '') +
     '<p class="small">' + L('लोकेशन: ', 'Location: ') + ci.lat + ', ' + ci.lng + ' (±' + ci.acc + ' m)</p><a class="btn block" href="#home">' + L('होम पर जाएँ', 'Go home') + '</a></div>');
   var c = { selfie: null, loc: null };
-  render('<h1>' + L('आज का Check-in', 'Today\'s check-in') + '</h1><div class="card"><p class="small muted">' + fmtDate(today()) + ' · ' + esc(S.profile.school) + '</p>' +
+  render(formHead(L('आज का Check-in', 'Today\'s check-in')) + '<div class="card"><p class="small muted">' + fmtDate(today()) + ' · ' + esc(S.profile.school) + '</p>' +
     '<div class="q"><span class="stepno">1</span>' + L('सेल्फ़ी लें', 'Take a selfie') + '</div><input type="file" id="ciCam" accept="image/*" capture="user" class="hidden">' +
     '<button class="btn ghost block" id="ciShot" style="min-height:54px">📷 ' + L('कैमरा खोलें', 'Open camera') + '</button><div id="ciPrev"></div>' +
     '<div class="q"><span class="stepno">2</span>' + L('लोकेशन', 'Location') + '</div><div id="ciLoc" class="small muted">' + L('लोकेशन ली जा रही है…', 'Getting location…') + '</div>' +
     '<button class="btn ghost sm" id="ciRetry" style="margin-top:6px">↻ ' + L('दोबारा लोकेशन लें', 'Retry location') + '</button>' +
-    '<div class="submit-bar"><button class="btn teal" id="ciSave">✓ ' + L('Check-in दर्ज करें', 'Record check-in') + '</button></div></div>');
+    '<div class="submit-bar two"><button class="btn ghost" id="ciCancel">✕ ' + L('रद्द करें', 'Cancel') + '</button><button class="btn teal" id="ciSave">✓ ' + L('Check-in दर्ज करें', 'Record check-in') + '</button></div></div>');
+  var ciDirty = function () { return !!c.selfie; };
+  bindFormHead(ciDirty, '#home'); $('#ciCancel').onclick = function () { leaveForm(ciDirty, '#home'); };
   function locate() {
     $('#ciLoc').textContent = L('लोकेशन ली जा रही है…', 'Getting location…');
     getLocation().then(function (g) {
@@ -572,7 +648,7 @@ function deriveSession(f, sec) {
   f.cards.forEach(function (c) { if (c.lo && los.indexOf(c.lo) < 0) los.push(c.lo); });
   f.los = los; f.split = sp; f.hours = r1(f.periods * num(f.mpp) / 60);
   var th = 0, pr = 0; Object.keys(sp).forEach(function (k) { th += sp[k].th; pr += sp[k].pr; });
-  f.stype = th + pr === 0 ? 'Revision' : th > 0 && pr > 0 ? 'Mixed' : pr > 0 ? 'Practical' : 'Theory';
+  f.stype = th + pr === 0 ? 'Remedial' : th > 0 && pr > 0 ? 'Mixed' : pr > 0 ? 'Practical' : 'Theory';
   var tab = loTable(sec, f.id); f.loStatus = {}; f.done = f.done || {};
   los.forEach(function (id) { var x = sp[id]; if (x.th + x.pr <= 0) return; var m = tab.map[id]; f.loStatus[id] = f.done[id] ? 'Completed' : (m && m.n ? 'Continuing' : 'Started'); });
   Object.keys(f.done).forEach(function (id) { if (!f.loStatus[id]) delete f.done[id]; });
@@ -599,7 +675,7 @@ function viewSession() {
   function loBlock(sec, tab, id) {
     var x = tab.map[id], lo = x.lo, pl = x.plan, sp = f.split[id] || { th: 0, pr: 0, rev: 0 }, h = num(f.mpp) / 60, add = (sp.th + sp.pr) * h;
     var o = '<div class="meter"><b class="small">' + esc(loShort(lo)) + ': ' + esc(loText(lo)) + '</b>';
-    if (sp.th + sp.pr <= 0) return o + '<p class="tiny muted">' + L('आज सिर्फ़ दोहराना – प्रगति नहीं बदलती।', 'Revision only – progress does not change.') + '</p></div>';
+    if (sp.th + sp.pr <= 0) return o + '<p class="tiny muted">' + L('आज सिर्फ़ उपचारात्मक – प्रगति नहीं बदलती।', 'Remedial only – progress does not change.') + '</p></div>';
     o += '<div class="tiny">' + L('अब तक ', 'So far ') + r1(x.A) + ' / ' + r1(pl.ph) + L(' घं.', ' h') + ' <b>(+' + L('आज ', 'today ') + r1(add) + ')</b></div><div class="mbar"><i style="width:' + Math.min(100, pl.ph ? x.A / pl.ph * 100 : 0) + '%"></i><b style="left:' + Math.min(100, pl.ph ? x.A / pl.ph * 100 : 0) + '%;width:' + Math.min(100, pl.ph ? add / pl.ph * 100 : 0) + '%"></b></div>';
     var items = [];
     if (!lo.tt.length && !lo.pa.length) items.push([id + '|x|0', L('इस LO पर कार्य किया', 'Worked on this LO'), '']);
@@ -616,10 +692,10 @@ function viewSession() {
   }
   function draw() {
     var sec = findSec(f.secId), t = today(), dates = [];
-    for (var i = 0; i <= CFG.BACKDATE_DAYS; i++) dates.push(addDays(t, -i));
+    for (var i = 0; i <= RULES.backdate_days; i++) dates.push(addDays(t, -i));
     if (f.held) { fillCards(sec); deriveSession(f, sec); }
     var tab = loTable(sec, f.id), n = 1;
-    var h = '<h1>' + L('सत्र भरें', 'Fill session') + '</h1><div class="card">' +
+    var h = formHead(L('सत्र भरें', 'Fill session')) + '<div class="card">' +
       '<div class="q"><span class="stepno">' + (n++) + '</span>' + L('कक्षा', 'Class') + '</div>' + chipRow('sec', mySections().map(function (s) { return [s.id, L('कक्षा ', 'Class ') + s.cls + '-' + s.sec + ' · ' + s.jrName]; }), f.secId) +
       '<div class="q"><span class="stepno">' + (n++) + '</span>' + L('तारीख', 'Date') + '</div>' + chipRow('date', dates.map(function (d, k) { return [d, (k === 0 ? L('आज', 'Today') : k === 1 ? L('कल', 'Yesterday') : wday(d)) + ' ' + fmtDate(d).slice(0, 5), !!entryFor(sec, d)]; }), f.date) +
       (entryFor(sec, f.date) ? '<div class="alert err small" style="margin-top:6px">' + L('इस तारीख की एंट्री पहले से है', 'An entry already exists for this date') + '</div>' : '') +
@@ -635,24 +711,34 @@ function viewSession() {
         '<div class="q"><span class="stepno">' + (n++) + '</span>' + L('क्या पढ़ाया? (हर पीरियड का LO)', 'What was taught? (LO of each period)') + '</div>';
       f.cards.forEach(function (c, k) {
         h += '<div class="pcard"><b class="small">' + L('पीरियड ', 'Period ') + (k + 1) + '</b>' + loBtn(tab, k, c.lo) +
-          '<div class="seg" data-ct="' + k + '" style="margin-top:6px">' + CARD_TYPES.map(function (t) { return '<button type="button" data-v="' + t[0] + '" class="' + (c.t === t[0] ? 'on' : '') + '">' + LL(t[1]) + '</button>'; }).join('') + '</div></div>';
+          '<div class="seg" data-ct="' + k + '" style="margin-top:6px">' + CARD_TYPES.map(function (t) { return '<button type="button" data-v="' + t[0] + '" class="' + (c.t === t[0] ? 'on' : '') + '">' + LL(t[1]) + '</button>'; }).join('') + '</div>' +
+          '<p class="cnote">ⓘ ' + esc(LL(CARD_NOTES[c.t] || CARD_NOTES.th)) + '</p></div>';
       });
       f.los.forEach(function (id) { if (tab.map[id]) h += loBlock(sec, tab, id); });
       h += '<div class="q"><span class="stepno">' + (n++) + '</span>' + L('आज कितने छात्र उपस्थित?', 'How many students present today?') + '</div>' +
+        '<div class="enrol">' + L('VE में नामांकित छात्र: ', 'Students enrolled in VE: ') + '👦 <b>' + sec.enB + '</b> ' + L('बालक', 'boys') + ' · 👧 <b>' + sec.enG + '</b> ' + L('बालिका', 'girls') + ' · ' + L('कुल ', 'total ') + '<b>' + (sec.enB + sec.enG) + '</b></div>' +
         '<div class="stp-row"><span class="lbl">👦 ' + L('बालक', 'Boys') + ' <span class="tiny muted">/ ' + sec.enB + '</span></span>' + stepper('sPB', f.presB, 0, sec.enB) + '</div>' +
         '<div class="stp-row"><span class="lbl">👧 ' + L('बालिका', 'Girls') + ' <span class="tiny muted">/ ' + sec.enG + '</span></span>' + stepper('sPG', f.presG, 0, sec.enG) + '</div>' +
         '<p class="small" style="margin:0">' + L('कुल उपस्थित: ', 'Total present: ') + '<b id="sTot">' + (f.presB + f.presG) + ' / ' + (sec.enB + sec.enG) + '</b></p>';
+      if (f.cards.some(function (c) { return c.t === 'rev'; })) {
+        f.remN = Math.min(num(f.remN), f.presB + f.presG);
+        h += '<div class="q"><span class="stepno">' + (n++) + '</span>🩹 ' + L('उपचारात्मक: कितने छात्रों को दोबारा पढ़ाया?', 'Remedial: how many students were re-taught?') + '</div>' +
+          '<div class="stp-row"><span class="lbl">' + L('छात्र', 'Students') + ' <span class="tiny muted">(1–' + (f.presB + f.presG) + ')</span></span>' + stepper('sRemN', f.remN || 0, 0, Math.max(1, f.presB + f.presG)) + '</div>';
+      } else f.remN = 0;
     }
     h += '<details style="margin-top:12px"' + (f.remarks ? ' open' : '') + '><summary class="small">＋ ' + L('टिप्पणी (वैकल्पिक)', 'Remarks (optional)') + '</summary><textarea id="sRem" maxlength="200">' + esc(f.remarks) + '</textarea></details>' +
-      '<div class="submit-bar"><button class="btn teal" id="sSubmit">✓ ' + L('जमा करें', 'Submit') + '</button></div></div>';
+      '<div class="submit-bar two"><button class="btn ghost" id="sCancel">✕ ' + L('रद्द करें', 'Cancel') + '</button><button class="btn teal" id="sSubmit">✓ ' + L('जमा करें', 'Submit') + '</button></div></div>';
     render(h);
     bind(sec);
+    bindFormHead(function () { return f.dirty; });
   }
   function collect() {
     var r = $('#sRem'); f.remarks = r ? r.value.trim() : f.remarks;
     var ro = $('#sReasonTxt'); if (ro) f.reasonOther = ro.value.trim();
     var m = $('#sMpp'); if (m) f.mpp = Math.max(20, Math.min(90, num(m.value, f.mpp)));
     var b = $('#sPB'), g = $('#sPG'); if (b) f.presB = num(b.value); if (g) f.presG = num(g.value);
+    var rn = $('#sRemN'); if (rn) f.remN = num(rn.value);
+    f.dirty = true;
   }
   function bind(sec) {
     var main = $('#main');
@@ -662,7 +748,7 @@ function viewSession() {
     if (!f.held) { bindChipRow(main, 'reason', function (v) { f.reason = v; $('#rOther').classList.toggle('hidden', v !== 'Other'); }); }
     else {
       $$('#sPer button').forEach(function (b) { b.onclick = function () { collect(); f.periods = Number(b.dataset.v); draw(); }; });
-      bindSteppers(main, function (id) { collect(); if (id === 'sMpp') draw(); else $('#sTot').textContent = (f.presB + f.presG) + ' / ' + (sec.enB + sec.enG); });
+      bindSteppers(main, function (id) { collect(); if (id === 'sMpp') draw(); else { if ($('#sTot')) $('#sTot').textContent = (f.presB + f.presG) + ' / ' + (sec.enB + sec.enG); if (id !== 'sRemN' && $('#sRemN')) draw(); } });
       $$('[data-clo]').forEach(function (btn) {
         btn.onclick = function () {
           collect(); var k = +btn.dataset.clo;
@@ -670,9 +756,10 @@ function viewSession() {
         };
       });
       $$('[data-ct]').forEach(function (g) { $$('button', g).forEach(function (b) { b.onclick = function () { collect(); f.cards[+g.dataset.ct].t = b.dataset.v; draw(); }; }); });
-      $$('[data-tick]').forEach(function (b) { b.onclick = function () { var v = b.dataset.tick, i = f.ticks.indexOf(v); if (i >= 0) f.ticks.splice(i, 1); else f.ticks.push(v); b.classList.toggle('on', i < 0); }; });
+      $$('[data-tick]').forEach(function (b) { b.onclick = function () { f.dirty = true; var v = b.dataset.tick, i = f.ticks.indexOf(v); if (i >= 0) f.ticks.splice(i, 1); else f.ticks.push(v); b.classList.toggle('on', i < 0); }; });
       $$('[data-done]').forEach(function (b) { b.onclick = function () { collect(); var id = b.dataset.done; if (f.done[id]) delete f.done[id]; else f.done[id] = true; draw(); }; });
     }
+    $('#sCancel').onclick = function () { leaveForm(function () { return f.dirty; }); };
     $('#sSubmit').onclick = function () { collect(); var s = findSec(f.secId); if (f.held) deriveSession(f, s); validateSession(f, s); };
   }
   ensureCurriculum(sec0.jr).then(draw, function () { render('<div class="alert err">' + L('पाठ्यक्रम लोड नहीं हुआ – एक बार इंटरनेट चालू करके ऐप खोलें।', 'Curriculum did not load – open the app once with internet.') + '</div>'); });
@@ -680,27 +767,28 @@ function viewSession() {
 
 /* validation – same rule codes as Kaushal Pragati (V = must fix, W = warning) */
 function validateSession(f, sec) {
-  var e = [], w = [], minD = addDays(today(), -CFG.BACKDATE_DAYS);
+  var e = [], w = [], minD = addDays(today(), -RULES.backdate_days);
   f.enB = num(sec.enB); f.enG = num(sec.enG); f.enrolled = f.enB + f.enG; f.present = f.held ? num(f.presB) + num(f.presG) : 0;
-  if (!f.date || f.date > today() || f.date < minD) e.push(L('तारीख आज या पिछले ' + CFG.BACKDATE_DAYS + ' दिनों की ही हो सकती है (V1)', 'Date must be today or within the last ' + CFG.BACKDATE_DAYS + ' days (V1)'));
+  if (!f.date || f.date > today() || f.date < minD) e.push(L('तारीख आज या पिछले ' + RULES.backdate_days + ' दिनों की ही हो सकती है (V1)', 'Date must be today or within the last ' + RULES.backdate_days + ' days (V1)'));
   if (entryFor(sec, f.date)) e.push(L('इस कक्षा की इस तारीख की एंट्री पहले से है (V4) – बदलनी हो तो "मेरी एंट्री" में पुरानी Void करें', 'An entry for this class and date already exists (V4) – void the old one in "My entries" to change it'));
   if (f.held && f.date === today() && !checkinToday()) e.push(L('पहले आज का Check-in (सेल्फ़ी + लोकेशन) करें', 'First do today\'s check-in (selfie + location)'));
   if (!f.held) {
     if (!f.reason) e.push(L('कक्षा न होने का कारण चुनें', 'Choose why the class was not held'));
     if (f.reason === 'Other' && !f.reasonOther) e.push(L('अन्य कारण लिखें', 'Write the other reason'));
-    f.periods = 0; f.hours = 0; f.cards = []; f.los = []; f.split = {}; f.stype = ''; f.ticks = []; f.done = {}; f.loStatus = {}; f.presB = 0; f.presG = 0;
+    f.periods = 0; f.hours = 0; f.cards = []; f.los = []; f.split = {}; f.stype = ''; f.remN = 0; f.ticks = []; f.done = {}; f.loStatus = {}; f.presB = 0; f.presG = 0;
   } else {
     if (!(f.periods >= 1)) e.push(L('पीरियड संख्या चुनें', 'Choose periods'));
     if (f.periods > sec.ppw) e.push(L('पीरियड कक्षा के साप्ताहिक पीरियड (' + sec.ppw + ') से अधिक (V5)', 'Periods exceed the weekly periods of the class (' + sec.ppw + ') (V5)'));
     if (!(f.present >= 1)) e.push(L('कम से कम 1 छात्र उपस्थित होना चाहिए (V6)', 'At least 1 student must be present (V6)'));
+    if (f.cards.some(function (c) { return c.t === 'rev'; }) && !(f.remN >= 1 && f.remN <= f.present)) e.push(L('उपचारात्मक पढ़ाए छात्रों की संख्या भरें (1 से उपस्थित छात्रों तक)', 'Enter how many students got remedial teaching (1 to present)'));
     if (f.presB > sec.enB || f.presG > sec.enG) e.push(L('उपस्थित छात्र नामांकन से अधिक नहीं हो सकते (V13)', 'Present cannot be more than enrolled (V13)'));
     if (f.cards.some(function (c) { return !c.lo; })) e.push(L('हर पीरियड का LO चुनें (V7)', 'Choose the LO for every period (V7)'));
     var tab = loTable(sec, f.id);
     f.los.forEach(function (id) {
       var x = tab.map[id], sp = f.split[id] || {}; if (!x) return;
       var teach = sp.th + sp.pr > 0;
-      if (x.verified && teach) e.push(loShort(x.lo) + ': ' + L('यह LO सत्यापित-पूर्ण है – इसके पीरियड में "दोहराना" चुनें (V9)', 'this LO is verified-complete – choose "Revision" for its period (V9)'));
-      if (sp.rev > 0 && !x.n && !teach) e.push(loShort(x.lo) + ': ' + L('यह LO अभी पढ़ाया ही नहीं गया – दोहराना नहीं हो सकता', 'not taught yet – cannot be a revision'));
+      if (x.verified && teach) e.push(loShort(x.lo) + ': ' + L('यह LO सत्यापित-पूर्ण है – इसके पीरियड में "उपचारात्मक" चुनें (V9)', 'this LO is verified-complete – choose "Remedial" for its period (V9)'));
+      if (sp.rev > 0 && !x.n && !teach) e.push(loShort(x.lo) + ': ' + L('यह LO अभी पढ़ाया ही नहीं गया – उपचारात्मक नहीं हो सकता', 'not taught yet – cannot be remedial'));
       if (teach && !f.ticks.some(function (t) { return t.indexOf(id + '|') === 0; })) e.push(loShort(x.lo) + ': ' + L('"आज क्या कराया?" में कम से कम 1 टॉपिक टैप करें (V10)', 'tap at least 1 topic in "What was done today?" (V10)'));
     });
     var after = loTable(sec, f.id, Object.assign({}, f, { status: 'submitted' }));
@@ -714,11 +802,11 @@ function validateSession(f, sec) {
     });
     if (f.enrolled && f.present < RULES.attendance_warn_pct / 100 * f.enrolled) w.push('W3 ' + L('आज उपस्थिति ' + RULES.attendance_warn_pct + '% से कम', 'Attendance below ' + RULES.attendance_warn_pct + '% today'));
   }
-  f.late = f.date < today() || new Date().getHours() >= CFG.LATE_HOUR;
+  f.late = f.date < today() || new Date().getHours() >= RULES.late_hour;
   if (f.late) w.push('W7 ' + L('देर से एंट्री के रूप में दर्ज होगी', 'Will be recorded as a late entry'));
   if (e.length) return alertBox(L('कृपया सुधारें', 'Please fix'), '<div class="alert err">' + e.map(esc).join('<br>') + '</div>');
   var m = num(f.mpp), sum = '<div class="small" style="background:var(--pearl);border-radius:8px;padding:8px;margin-bottom:8px"><b>' + esc(secLabel(sec)) + '</b> · ' + wday(f.date) + ' ' + fmtDate(f.date) + '<br>' +
-    (f.held ? f.periods + L(' पीरियड × ', ' period(s) × ') + m + L(' मि.', ' min') + ' = ' + f.hours + L(' घं.', ' h') + '<br>' + f.los.map(function (id) { var sp = f.split[id], lo = after.map[id].lo; return esc(loShort(lo)) + ': ' + (sp.th ? L('थ्योरी ', 'theory ') + Math.round(sp.th * m) + L(' मि. ', ' min ') : '') + (sp.pr ? L('प्रैक्टिकल ', 'practical ') + Math.round(sp.pr * m) + L(' मि. ', ' min ') : '') + (sp.rev ? L('दोहराना ', 'revision ') + Math.round(sp.rev * m) + L(' मि.', ' min') : '') + (f.done[id] ? ' · <b>' + L('पूरा ✓', 'complete ✓') + '</b>' : ''); }).join('<br>') + '<br>' + L('उपस्थित: बालक ', 'Present: boys ') + f.presB + L(', बालिका ', ', girls ') + f.presG + ' (' + f.present + '/' + f.enrolled + ')'
+    (f.held ? f.periods + L(' पीरियड × ', ' period(s) × ') + m + L(' मि.', ' min') + ' = ' + f.hours + L(' घं.', ' h') + '<br>' + f.los.map(function (id) { var sp = f.split[id], lo = after.map[id].lo; return esc(loShort(lo)) + ': ' + (sp.th ? L('थ्योरी ', 'theory ') + Math.round(sp.th * m) + L(' मि. ', ' min ') : '') + (sp.pr ? L('प्रैक्टिकल ', 'practical ') + Math.round(sp.pr * m) + L(' मि. ', ' min ') : '') + (sp.rev ? L('उपचारात्मक ', 'remedial ') + Math.round(sp.rev * m) + L(' मि.', ' min') + (f.remN ? ' (' + f.remN + L(' छात्र', ' students') + ')' : '') : '') + (f.done[id] ? ' · <b>' + L('पूरा ✓', 'complete ✓') + '</b>' : ''); }).join('<br>') + '<br>' + L('उपस्थित: बालक ', 'Present: boys ') + f.presB + L(', बालिका ', ', girls ') + f.presG + ' (' + f.present + '/' + f.enrolled + ')'
       : L('नहीं हुई – ', 'Not held – ') + esc(f.reason === 'Other' ? f.reasonOther : LL(NOT_HELD.filter(function (r) { return r[0] === f.reason; })[0][1]))) + '</div>';
   var w2 = w.filter(function (x, i) { return w.indexOf(x) === i; });
   confirmBox(L('जमा करें?', 'Submit?'), sum + (w2.length ? '<div class="alert">' + w2.map(esc).join('<br>') + '</div>' : '') + '<p class="tiny muted">' + L('जमा करने के बाद बदल नहीं सकते; गलती हो तो Void करके दोबारा भरें।', 'After submit it cannot be edited; if wrong, void it and fill again.') + '</p>', L('हाँ, जमा करें', 'Yes, submit'), 'teal').then(function (ok) {
@@ -795,58 +883,24 @@ function entryDetail(id) {
   modal('<h2>' + esc(sec ? secLabel(sec) : f.jrName) + '</h2><p class="small muted">' + wday(f.date) + ' ' + fmtDate(f.date) + ' · ' + L('जमा: ', 'Submitted: ') + fmtDT(f.submittedAt || f.created) + (f.late ? ' · ' + L('देर से', 'late') : '') + '</p>' +
     (f.status === 'void' ? '<div class="alert err">Void: ' + esc(f.voidReason) + '</div>' : '') +
     (f.held ? '<p class="small">' + f.periods + L(' पीरियड × ', ' period(s) × ') + m + L(' मि. = ', ' min = ') + f.hours + L(' घं.', ' h') + '</p>' +
-      (f.los || []).map(function (lid) { var sp = f.split[lid] || {}; return '<div class="lo-row small"><b>' + esc(loName(lid)) + '</b><div class="tiny muted">' + (sp.th ? L('थ्योरी ', 'theory ') + Math.round(sp.th * m) + L(' मि. ', ' min ') : '') + (sp.pr ? L('प्रैक्टिकल ', 'practical ') + Math.round(sp.pr * m) + L(' मि. ', ' min ') : '') + (sp.rev ? L('दोहराना ', 'revision ') + Math.round(sp.rev * m) + L(' मि. ', ' min ') : '') + '· ' + esc((f.loStatus || {})[lid] || '') + ' · ' + f.ticks.filter(function (t) { return t.indexOf(lid + '|') === 0; }).length + L(' टॉपिक', ' topics') + '</div></div>'; }).join('') +
+      (f.los || []).map(function (lid) { var sp = f.split[lid] || {}; return '<div class="lo-row small"><b>' + esc(loName(lid)) + '</b><div class="tiny muted">' + (sp.th ? L('थ्योरी ', 'theory ') + Math.round(sp.th * m) + L(' मि. ', ' min ') : '') + (sp.pr ? L('प्रैक्टिकल ', 'practical ') + Math.round(sp.pr * m) + L(' मि. ', ' min ') : '') + (sp.rev ? L('उपचारात्मक ', 'remedial ') + Math.round(sp.rev * m) + L(' मि. ', ' min ') : '') + '· ' + esc((f.loStatus || {})[lid] || '') + ' · ' + f.ticks.filter(function (t) { return t.indexOf(lid + '|') === 0; }).length + L(' टॉपिक', ' topics') + '</div></div>'; }).join('') +
       '<p class="small">' + L('उपस्थित: बालक ', 'Present: boys ') + f.presB + L(', बालिका ', ', girls ') + f.presG + ' (' + f.present + '/' + f.enrolled + ')</p>'
       : '<p class="small">' + L('नहीं हुई – ', 'Not held – ') + esc(f.reason === 'Other' ? f.reasonOther : LL((NOT_HELD.filter(function (r) { return r[0] === f.reason; })[0] || ['', f.reason + '|' + f.reason])[1])) + '</p>') +
     (f.remarks ? '<p class="small">' + L('टिप्पणी: ', 'Remarks: ') + esc(f.remarks) + '</p>' : '') +
     ((f.warnings || []).length ? '<div class="alert small">' + f.warnings.map(esc).join('<br>') + '</div>' : '') +
+    '<div class="share-row"><button class="btn ghost sm" id="eWa">💬 WhatsApp</button><button class="btn ghost sm" id="ePdf">📄 PDF ' + L('सहेजें', 'save') + '</button></div>' +
     '<div class="btns"><button class="btn ghost" id="eX">' + L('बंद करें', 'Close') + '</button>' + (f.status !== 'void' ? '<button class="btn red" id="eVoid">Void</button>' : '') + '</div>', function (b) {
     $('#eX', b).onclick = closeModal;
+    $('#eWa', b).onclick = function () { shareWA(entryText(f)); };
+    $('#ePdf', b).onclick = function () { entryPdf(f); };
     var v = $('#eVoid', b); if (v) v.onclick = function () {
       promptBox(L('यह एंट्री Void करें?', 'Void this entry?'), L('कारण लिखें (गलती क्या थी)', 'Write the reason (what was wrong)'), RULES.min_void_reason_chars).then(function (reason) {
         if (!reason) return;
         f.status = 'void'; f.voidReason = reason; f.voidedAt = Date.now();
         saveForm(f).then(function () { return enqueue({ kind: 'record', record: { id: 'void-' + f.id, type: 'void', target: 'session', targetId: f.id, reason: reason, created: new Date().toISOString() } }); })
-          .then(function () { toast(L('Void हुआ – अब सही एंट्री दोबारा भरें', 'Voided – now fill the correct entry')); var d = f.date; if (d >= addDays(today(), -CFG.BACKDATE_DAYS)) { S._newSes = { secId: f.secId, date: d }; route('#session'); } else viewEntries(); });
+          .then(function () { toast(L('Void हुआ – अब सही एंट्री दोबारा भरें', 'Voided – now fill the correct entry')); var d = f.date; if (d >= addDays(today(), -RULES.backdate_days)) { S._newSes = { secId: f.secId, date: d }; route('#session'); } else viewEntries(); });
       });
     };
-  });
-}
-
-/* ================= PROGRESS (per class, by unit) ================= */
-function viewProgress() {
-  if (!isSetupDone()) return route('#setup');
-  var h = '<h1>' + L('पाठ्यक्रम प्रगति', 'Course progress') + '</h1>';
-  mySections().forEach(function (s) {
-    var p = secProgress(s); if (!p) return;
-    var c = p.core, ses = sessionsOf(s), held = ses.filter(function (f) { return f.held; }), pres = 0, poss = 0;
-    held.forEach(function (f) { pres += num(f.present); poss += num(f.enrolled); });
-    h += '<div class="card"><div class="row between"><b>' + esc(secLabel(s)) + '</b><b style="font-size:1.2rem">' + p.pct + '%</b></div>' + bar(p.pct) +
-      '<div class="grid3" style="margin-top:10px"><div class="kpi"><div class="v">' + r1(c.thU) + '<small class="tiny">/' + r1(c.thP) + '</small></div><div class="l">' + L('थ्योरी घं.', 'Theory h') + '</div></div>' +
-      '<div class="kpi gold"><div class="v">' + r1(c.prU) + '<small class="tiny">/' + r1(c.prP) + '</small></div><div class="l">' + L('प्रैक्टिकल घं.', 'Practical h') + '</div></div>' +
-      '<div class="kpi blue"><div class="v">' + held.length + '</div><div class="l">' + L('सत्र हुए', 'Sessions held') + (poss ? ' · ' + pct(pres, poss) + '% ' + L('उप.', 'att.') : '') + '</div></div></div>' +
-      '<p class="tiny muted" style="margin:8px 0 0">LO: ' + ['v', 'c', 'g', 's', 'n'].map(function (k) { return '<span class="badge ' + ST_NAME[k] + '">' + stateLabel(ST_NAME[k]) + ' ' + c.cnt[k] + '</span>'; }).join(' ') + '</p>' +
-      '<details style="margin-top:6px"><summary class="small">' + L('इकाई-वार देखें', 'See by unit') + '</summary>' + kpUnits(p.tab).map(function (u) {
-        return '<div class="unit"><div class="row between small"><span>Part ' + u.part + ' · ' + L('इकाई ', 'Unit ') + u.u + ': ' + esc(u.name) + '</span><b>' + u.pct + '%</b></div>' + bar(u.pct, u.status === 'v' ? '' : 'gold') +
-          '<div class="tiny muted">' + u.ids.map(function (id) { var x = p.tab.map[id]; return '<span title="' + esc(loText(x.lo)) + '">' + LO_ST_ICON[x.state] + ' ' + esc(loShort(x.lo)) + '</span>'; }).join(' · ') + '</div></div>';
-      }).join('') + '</details></div>';
-  });
-  render(h + '<p class="tiny muted center">✓ ' + L('सत्यापित', 'verified') + ' · ◉ ' + L('पूर्ण-असत्यापित', 'claimed') + ' · ◑ ' + L('जारी', 'going') + ' · ◔ ' + L('शुरू', 'started') + ' · ○ ' + L('शुरू नहीं', 'not started') + '</p>');
-}
-
-/* ================= MENU ================= */
-function openMenu() {
-  if (!LOGGED_IN) return;
-  modal('<h2>' + esc((S.profile && S.profile.name) || S.user.name) + '</h2><p class="small muted">' + esc(S.user.uid) + (S.profile ? ' · ' + esc(S.profile.school) : '') + '</p>' +
-    '<button class="btn ghost block" id="mnSync" style="margin-top:8px">↻ ' + L('अभी sync करें', 'Sync now') + ' (' + S.outbox.length + ' ' + L('बाकी', 'pending') + ')</button>' +
-    '<button class="btn ghost block" id="mnSetup" style="margin-top:8px">🏫 ' + L('मेरी जानकारी / कक्षाएँ बदलें', 'Edit my details / classes') + '</button>' +
-    '<button class="btn ghost block" id="mnTheme" style="margin-top:8px">🌓 ' + L('डार्क / लाइट मोड', 'Dark / light mode') + '</button>' +
-    '<button class="btn red block" id="mnOut" style="margin-top:8px">⎋ ' + L('लॉगआउट', 'Log out') + '</button>' +
-    '<p class="tiny muted center" style="margin-top:12px">' + L('संस्करण ', 'Version ') + CFG.APP_VERSION + (S.lastSync ? ' · ' + L('अंतिम sync ', 'last sync ') + fmtDT(S.lastSync) : '') + (S.user.demo ? ' · DEMO' : '') + '</p>', function (b) {
-    $('#mnSync', b).onclick = function () { closeModal(); syncNow(true); };
-    $('#mnSetup', b).onclick = function () { closeModal(); route('#setup'); };
-    $('#mnTheme', b).onclick = function () { var t = document.documentElement.getAttribute('data-theme') === 'dark' ? 'light' : 'dark'; localStorage.setItem('vct_theme', t); document.documentElement.setAttribute('data-theme', t); closeModal(); };
-    $('#mnOut', b).onclick = logout;
   });
 }
 
@@ -856,29 +910,36 @@ function route(h) { if (location.hash === h) handleRoute(); else location.hash =
 function handleRoute() {
   if (!LOGGED_IN) return;
   var t = curTab();
-  $('#bottomnav').classList.toggle('hidden', !isSetupDone() || t === 'session' || t === 'checkin');
+  $('#bottomnav').classList.toggle('hidden', !isSetupDone() || t === 'session' || t === 'checkin' || t === 'tickets');
   $$('#bottomnav a').forEach(function (a) { a.classList.toggle('active', a.dataset.tab === t); });
   closeModal();
-  ({ home: viewHome, setup: viewSetup, checkin: viewCheckin, session: viewSession, entries: viewEntries, progress: viewProgress }[t] || viewHome)();
+  ({ home: viewHome, setup: viewSetup, checkin: viewCheckin, session: viewSession, entries: viewEntries, progress: viewProgress, settings: viewSettings, tickets: viewTickets }[t] || viewHome)();
 }
 function start() {
   document.documentElement.setAttribute('data-theme', localStorage.getItem('vct_theme') || 'light');
   applyStaticLang();
   $('#langBtn').onclick = function () { LANG = LANG === 'hi' ? 'en' : 'hi'; localStorage.setItem('vct_lang', LANG); applyStaticLang(); if (LOGGED_IN) handleRoute(); else viewLogin(); };
-  $('#menuBtn').onclick = openMenu;
+  $('#menuBtn').onclick = function () { if (LOGGED_IN) route('#settings'); };
   $('#syncBtn').onclick = function () { if (S.authError) return logout(); syncNow(true); };
   window.addEventListener('hashchange', handleRoute);
   window.addEventListener('online', function () { updateTopbar(); syncNow(); });
   window.addEventListener('offline', updateTopbar);
-  setInterval(function () { if (S.outbox.length) syncNow(); }, 5 * 60000);
+  setInterval(function () { if (S.outbox.length) syncNow(); else fetchInbox(); checkReminder(); }, 5 * 60000);
   if ('serviceWorker' in navigator && location.protocol !== 'file:') navigator.serviceWorker.register('sw.js').catch(function () {});
   DB.open().then(loadState).then(loadStatic).then(function () { return kvGet('session'); }).then(function (on) {
     updateTopbar();
-    if (S.user && on && (S.user.demo || Date.now() - (S.user.lastOnline || 0) < CFG.OFFLINE_LOGIN_DAYS * 864e5)) {
+    if (S.user && on && (S.user.demo || Date.now() - (S.user.lastOnline || 0) < RULES.offline_login_days * 864e5)) {
       LOGGED_IN = true;
-      return ensureAllCurricula().catch(function () {}).then(function () { if (!location.hash || location.hash === '#') location.hash = isSetupDone() ? '#home' : '#setup'; handleRoute(); syncNow(); });
+      return ensureAllCurricula().catch(function () {}).then(function () {
+        if (!location.hash || location.hash === '#') location.hash = isSetupDone() ? '#home' : '#setup'; handleRoute();
+        bootstrap().then(function (ch) { if (ch && curTab() === 'home') viewHome(); }); syncNow();
+        if (localStorage.getItem('vct_seen_ver') && localStorage.getItem('vct_seen_ver') !== CFG.APP_VERSION) setTimeout(function () { whatsNewModal(); }, 1500);
+        else localStorage.setItem('vct_seen_ver', CFG.APP_VERSION);
+        if (Date.now() - Number(localStorage.getItem('vct_clean') || 0) > 7 * 864e5) cleanPhotos(false);
+        setTimeout(checkReminder, 5000);
+      });
     }
     viewLogin();
   }).catch(function (e) { render('<div class="alert err">' + L('ऐप शुरू नहीं हो सका: ', 'App could not start: ') + esc(e.message || e) + '</div>'); });
 }
-start();
+window.addEventListener('DOMContentLoaded', start);
