@@ -129,3 +129,6 @@ details.u[open]>summary .caret{transform:rotate(90deg)} .caret{display:inline-bl
 .stcards .sc.v{border-color:var(--teal)}.stcards .sc.c{border-color:var(--gold)}.stcards .sc.g{border-color:#7fb0d6}.stcards .sc.s{border-color:#c9b3d8}.stcards .sc.n{border-color:#bdbdb6}
 .uptag{display:inline-block;font-size:.72rem;background:#fff6e3;color:#8a5a00;border:1px solid var(--gold);border-radius:12px;padding:1px 9px;margin-left:8px}.uptag.hidden{display:none}
 @media(max-width:760px){.unitrow2{grid-template-columns:14px 1fr 70px}.unitrow2>span:nth-child(3),.unitrow2>span:nth-child(4){grid-column:2/4}.lo-row2{grid-template-columns:1fr 70px;padding-left:10px}.lo-row2>span:nth-child(2),.lo-row2>span:nth-child(3){grid-column:1/3}.stcards{grid-template-columns:repeat(2,1fr)}}
+/* v2.2 grouped class table */
+table.tree tr.lv0 td{background:#eef1f6;font-weight:600}table.tree tr.lv1 td{background:#f6f7fa}table.tree tr.lv2 td{background:#fbfbfc}
+table.tree .caret2{display:inline-block;width:12px;color:var(--primary)}table.tree tr.lv4 td:first-child b{font-weight:600}

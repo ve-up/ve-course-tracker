@@ -41,23 +41,70 @@ PAGE_FN.summary = function (c) {
 
 /* ================= 2. CLASS & LO STATUS ================= */
 PAGE_FN.classes = function (c) {
-  c.innerHTML = card('tCls', L('कक्षा-वार प्रगति (पंक्ति खोलें → इकाई → LO)', 'Progress by class (open a row → units → LOs)'), 'coverage');
-  table(body('tCls'), 'classes', [
-    { l: L('स्कूल', 'School'), v: function (s) { return s.school; }, h: function (s) { return esc(s.school) + '<div class="tiny muted">' + esc(s.district) + ' · ' + esc(s.udise) + '</div>'; } },
-    { l: 'VT', v: function (s) { return s.vtName + ' ' + s.vt; }, h: function (s) { return esc(s.vtName) + '<div class="tiny muted">' + esc(s.vt) + ' · ' + esc(s.vtp) + '</div>'; } },
-    { l: L('कक्षा', 'Class'), v: function (s) { return s.secLabel; } },
-    { l: L('कवरेज', 'Coverage'), num: 1, v: function (s) { return s.cov; }, h: function (s) { return s.cov + '%<div class="bar"><i style="width:' + s.cov + '%"></i><em style="left:' + s.el + '%"></em></div>'; } },
-    { l: 'Pace', num: 1, v: function (s) { return s.pace; }, h: function (s) { return statusPill(s.status) + (s.pace !== null ? ' ' + s.pace + '%' : ''); } },
-    { l: L('अनु. समाप्ति', 'Proj. finish'), v: function (s) { return s.eta; }, h: function (s) { return s.eta ? (s.etaLate ? '<span class="flag">' + fmtD(s.eta) + '</span>' : fmtD(s.eta)) : '—'; } },
-    { l: L('थ्यो / प्रै घं.', 'Th / Pr h'), v: function (s) { return s.thU + '/' + s.thP + ' · ' + s.prU + '/' + s.prP; } },
-    { l: L('प्रै. हिस्सा', 'Pr share'), num: 1, v: function (s) { return s.prShare; }, h: function (s) { return s.prShare === null ? '—' : (s.prLag ? '<span class="flag">' + s.prShare + '% ⚠</span>' : s.prShare + '%') + '<div class="tiny muted">' + L('पाठ्य. ', 'curr. ') + s.prSharePlan + '%</div>'; } },
-    { l: 'LO ✓/◉/◑/○', v: function (s) { return s.cnt.v + '/' + s.cnt.c + '/' + (s.cnt.g + s.cnt.s) + '/' + s.cnt.n; } },
-    { l: L('सत्र', 'Sessions'), num: 1, v: function (s) { return s.held; }, h: function (s) { return s.held + (s.notHeld ? ' <span class="tiny muted">(+' + s.notHeld + ' ✕)</span>' : ''); } },
-    { l: L('उपस्थिति', 'Att.'), num: 1, v: function (s) { return s.att; }, h: function (s) { return pctTxt(s.att); } },
-    { l: L('सप्ताह घं.', 'Week h'), v: function (s) { return s.weekDone + '/' + s.weekPlan; } },
-    { l: L('अंतिम', 'Last'), v: function (s) { return s.lastDate; }, h: function (s) { return fmtD(s.lastDate); } }
-  ], SEC(), { key: function (s) { return s.id; }, sort: 3, dir: 1, expand: expandClass });
+  c.innerHTML = card('tCls', L('कक्षा-वार प्रगति – राज्य → ज़िला → ब्लॉक → स्कूल → कक्षा (पंक्ति खोलें; कक्षा → इकाई → LO)', 'Progress – State → District → Block → School → Class (open a row; class → units → LOs)'), 'coverage');
+  treeTable(body('tCls'), SEC());
 };
+/* v2.2 grouped, collapsible class table */
+var TREE_LV = [['state', 'राज्य|State'], ['district', 'ज़िला|District'], ['block', 'ब्लॉक|Block'], ['school', 'स्कूल|School'], ['class', 'कक्षा|Class']];
+function treeTable(host, all) {
+  var T = A.tree = A.tree || { open: { st: true }, q: '', sort: 'name', init: false };
+  var dists = {}; all.forEach(function (s) { dists[s.district || '—'] = 1; });
+  if (!T.init) { T.init = true; if (Object.keys(dists).length === 1) T.open['d:' + Object.keys(dists)[0]] = true; }
+  host.innerHTML = '<div class="tools" style="margin-bottom:8px;flex-wrap:wrap;gap:6px"><input placeholder="🔍 ' + L('खोजें (स्कूल, VT, जॉब रोल…)', 'Search (school, VT, job role…)') + '" id="trQ" value="' + esc(T.q) + '">' +
+    '<label class="tiny">' + L('यहाँ तक खोलें', 'Show down to') + ' <select id="trLv">' + TREE_LV.slice(1).map(function (l, i) { return '<option value="' + (i + 1) + '"' + (T.depth === i + 1 ? ' selected' : '') + '>' + esc(LL(l[1])) + '</option>'; }).join('') + '</select></label>' +
+    '<label class="tiny">' + L('क्रम', 'Sort') + ' <select id="trSort"><option value="name">' + L('नाम', 'Name') + '</option><option value="cov"' + (T.sort === 'cov' ? ' selected' : '') + '>' + L('कवरेज (कम पहले)', 'Coverage (low first)') + '</option><option value="pace"' + (T.sort === 'pace' ? ' selected' : '') + '>' + L('Pace (कम पहले)', 'Pace (low first)') + '</option></select></label>' +
+    '<button class="btn ghost sm" id="trAll">⊞ ' + L('सब खोलें', 'Expand all') + '</button><button class="btn ghost sm" id="trNone">⊟ ' + L('सब बंद', 'Collapse all') + '</button>' +
+    '<button class="btn ghost sm" id="trX">⬇ Excel</button><button class="btn ghost sm" id="trC">⬇ CSV</button></div><div class="tw"><table class="t tree" id="trT"></table></div>';
+  var nodes = [];
+  function build() {
+    var q = T.q.trim().toLowerCase(), list = all.filter(function (s) { return !q || [s.school, s.udise, s.vtName, s.vt, s.vtp, s.secLabel, s.district, s.block].join(' ').toLowerCase().indexOf(q) >= 0; });
+    var ord = function (a, b) { if (T.sort === 'cov') return a.g.cov - b.g.cov; if (T.sort === 'pace') return (a.g.pace === null ? 999 : a.g.pace) - (b.g.pace === null ? 999 : b.g.pace); return String(a.name).localeCompare(String(b.name)); };
+    var mk = function (lvl, id, name, sub, rows) { return { lvl: lvl, id: id, name: name, sub: sub, rows: rows, g: agg(rows) }; };
+    var kids = function (rows, lvl, pid) {
+      if (lvl === 4) return rows.map(function (s) { var n = mk(4, 'c:' + s.id, s.secLabel, s.vtName + ' · ' + s.vt, [s]); n.sec = s; return n; }).sort(ord);
+      var f = [null, function (s) { return s.district || '—'; }, function (s) { return s.block || '—'; }, function (s) { return s.udise; }][lvl], g = groupBy(rows, f);
+      return Object.keys(g).map(function (k) { var r = g[k], nm = lvl === 3 ? r[0].school : k, sub = lvl === 3 ? r[0].udise + ' · ' + r[0].vtName : ''; return mk(lvl, pid + '|' + k, nm, sub, r); }).sort(ord);
+    };
+    nodes = [];
+    var walk = function (n) { nodes.push(n); if (n.lvl < 4 && T.open[n.id]) kids(n.rows, n.lvl + 1, n.id).forEach(walk); };
+    var root = mk(0, 'st', L('उत्तर प्रदेश – सभी', 'Uttar Pradesh – all'), '', list); walk(root);
+    T.allNodes = function () { var out = []; var w = function (n) { out.push(n); if (n.lvl < 4) kids(n.rows, n.lvl + 1, n.id).forEach(w); }; w(root); return out; };
+  }
+  function cnt(g) { return '<span class="tiny">✓' + g.v + ' ◉' + g.c + ' ◑' + (g.g + g.s) + ' ○' + g.nn + '</span>'; }
+  function draw() {
+    build();
+    var h = '<thead><tr><th>' + L('नाम', 'Name') + '</th><th class="num">' + L('कक्षाएँ', 'Classes') + '</th><th>' + L('कवरेज', 'Coverage') + '</th><th>Pace</th><th>' + L('थ्योरी / प्रैक्टिकल', 'Theory / practical') + '</th><th>LO ✓/◉/◑/○</th><th class="num">' + L('सत्र', 'Sessions') + '</th><th class="num">' + L('उपस्थिति', 'Att.') + '</th><th>' + L('अंतिम', 'Last') + '</th></tr></thead><tbody>';
+    nodes.forEach(function (n) {
+      var g = n.g, s = n.sec, open = T.open[n.id], vts = {}; n.rows.forEach(function (x) { vts[x.vt] = 1; });
+      var last = n.rows.reduce(function (m, x) { return x.lastDate && x.lastDate > m ? x.lastDate : m; }, '');
+      h += '<tr class="click lv' + n.lvl + (open ? ' open' : '') + '" data-tn="' + esc(n.id) + '"><td style="padding-left:' + (6 + n.lvl * 16) + 'px"><span class="caret2">' + (open ? '▾' : '▸') + '</span> <span class="tiny muted">' + esc(LL(TREE_LV[n.lvl][1])) + '</span> <b>' + esc(n.name) + '</b>' +
+        (n.sub ? '<div class="tiny muted" style="padding-left:16px">' + esc(n.sub) + (s ? ' · ' + esc(s.vtp) : '') + '</div>' : (n.lvl < 3 ? '<div class="tiny muted" style="padding-left:16px">' + Object.keys(groupBy(n.rows, function (x) { return x.udise; })).length + L(' स्कूल · ', ' schools · ') + Object.keys(vts).length + ' VT</div>' : '')) + '</td>' +
+        '<td class="num">' + g.n + '</td><td style="min-width:110px">' + g.cov + '%<div class="bar"><i style="width:' + g.cov + '%"></i><em style="left:' + g.el + '%"></em></div></td>' +
+        '<td>' + statusPill(g.status) + (g.pace !== null ? ' ' + g.pace + '%' : '') + (s && s.eta ? '<div class="tiny ' + (s.etaLate ? 'flag' : 'muted') + '">' + L('अनु. समाप्ति ', 'proj. ') + fmtD(s.eta) + '</div>' : '') + '</td>' +
+        '<td style="min-width:190px">' + tpBar('t', g.thU, g.thP) + tpBar('p', g.prU, g.prP) + '</td><td>' + cnt(g) + '</td>' +
+        '<td class="num">' + g.held + (g.notHeld ? ' <span class="tiny muted">(+' + g.notHeld + ' ✕)</span>' : '') + '</td><td class="num">' + pctTxt(g.att) + '</td><td class="small">' + (last ? fmtD(last) : '—') + '</td></tr>';
+      if (n.lvl === 4 && open) h += '<tr><td class="exp" colspan="9" data-exp="' + esc(n.id) + '"></td></tr>';
+    });
+    if (!nodes[0].rows.length) h += '<tr><td colspan="9" class="empty">' + L('कोई पंक्ति नहीं', 'No rows') + '</td></tr>';
+    var t = $('#trT', host); t.innerHTML = h + '</tbody>';
+    $$('[data-tn]', t).forEach(function (tr) { tr.onclick = function (e) { if (e.target.closest('button,a,select,input,.info')) return; T.open[tr.dataset.tn] = !T.open[tr.dataset.tn]; T.depth = null; draw(); }; });
+    $$('[data-exp]', t).forEach(function (td) { var n = nodes.filter(function (x) { return x.id === td.dataset.exp; })[0]; if (n) expandClass(td, n.sec); });
+    bindInfo(t);
+  }
+  var setDepth = function (d) { T.depth = d; T.open = {}; T.allNodes().forEach(function (n) { if (n.lvl < d) T.open[n.id] = true; }); draw(); };
+  var qi = $('#trQ', host); qi.oninput = function () { T.q = qi.value; draw(); };
+  $('#trLv', host).onchange = function () { setDepth(Number(this.value)); };
+  $('#trSort', host).onchange = function () { T.sort = this.value; draw(); };
+  $('#trAll', host).onclick = function () { setDepth(4); };
+  $('#trNone', host).onclick = function () { T.open = { st: true }; T.depth = null; draw(); };
+  var exp = function (kind) {
+    var head = [L('स्तर', 'Level'), L('ज़िला', 'District'), L('ब्लॉक', 'Block'), L('स्कूल', 'School'), 'UDISE', 'VT', 'VTP', L('कक्षा', 'Class'), L('कक्षाएँ', 'Classes'), L('कवरेज %', 'Coverage %'), 'Pace %', L('थ्योरी घं. (पढ़ाए/तय)', 'Theory h (done/plan)'), L('प्रैक्टिकल घं. (पढ़ाए/तय)', 'Practical h (done/plan)'), 'LO ✓', 'LO ◉', 'LO ◑', 'LO ○', L('सत्र', 'Sessions'), L('उपस्थिति %', 'Att. %')];
+    var data = [head].concat(T.allNodes().map(function (n) { var g = n.g, x = n.rows[0] || {}; return [LL(TREE_LV[n.lvl][1]), n.lvl >= 1 ? x.district : '', n.lvl >= 2 ? x.block : '', n.lvl >= 3 ? x.school : '', n.lvl >= 3 ? x.udise : '', n.lvl === 4 ? x.vtName + ' (' + x.vt + ')' : '', n.lvl === 4 ? x.vtp : '', n.lvl === 4 ? x.secLabel : '', g.n, g.cov, g.pace === null ? '' : g.pace, r1(g.thU) + '/' + r1(g.thP), r1(g.prU) + '/' + r1(g.prP), g.v, g.c, g.g + g.s, g.nn, g.held, g.att === null ? '' : g.att]; }));
+    saveRows('VCT_class_progress_levels', data, kind);
+  };
+  $('#trX', host).onclick = function () { exp('xlsx'); }; $('#trC', host).onclick = function () { exp('csv'); };
+  draw();
+}
 /* theory / practical bar: done hours (capped at plan) vs planned; "—" when the curriculum has none */
 function tpBar(k, done, plan) {
   var lab = k === 't' ? L('थ्यो', 'Th') : L('प्रै', 'Pr');

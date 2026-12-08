@@ -238,7 +238,10 @@ function viewRows(st) {
 function exportTable(id, kind) {
   var st = TBL[id], rows = viewRows(st), head = st.cols.map(function (c) { return c.x || c.l.replace(/<[^>]+>/g, ''); });
   var data = [head].concat(rows.map(function (r) { return st.cols.map(function (c) { var v = c.v(r); return v === null || v === undefined ? '' : v; }); }));
-  var name = 'VCT_' + id + '_' + new Date().toISOString().slice(0, 10);
+  saveRows('VCT_' + id, data, kind);
+}
+function saveRows(base, data, kind) {
+  var head = data[0], name = base + '_' + new Date().toISOString().slice(0, 10);
   if (kind === 'xlsx' && window.XLSX) { var wb = XLSX.utils.book_new(), ws = XLSX.utils.aoa_to_sheet(data); ws['!cols'] = head.map(function () { return { wch: 18 }; }); XLSX.utils.book_append_sheet(wb, ws, 'Data'); XLSX.writeFile(wb, name + '.xlsx'); return; }
   var csv = '﻿' + data.map(function (r) { return r.map(function (v) { v = String(v); return /[",\n]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v; }).join(','); }).join('\r\n');
   var a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' })); a.download = name + '.csv'; a.click();

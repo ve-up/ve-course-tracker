@@ -62,7 +62,7 @@ function pwModal(oldPw, forced, done) {
 function logout(msg) { cacheClear(); sessionStorage.removeItem('vct_admin'); A.user = null; A.token = null; viewLogin(msg); }
 
 /* ---- v2.1 browser cache: show the saved copy at once, fetch fresh in the background ("updating…"); any change clears it; logout clears it ---- */
-var READS = /^(adminOverview|adminHealth|adminUsers|adminGetRules|adminGetLists|adminCurRoles|adminCurRole|adminCurVersions|adminTickets|adminLog|adminLoginLog|adminGetWorkdays|cmList|cmTargets)$/;
+var READS = /^(adminOverview|adminPreList|adminHealth|adminUsers|adminGetRules|adminGetLists|adminCurRoles|adminCurRole|adminCurVersions|adminTickets|adminLog|adminLoginLog|adminGetWorkdays|cmList|cmTargets)$/;
 var CK = 'vcta_c_', FRESH = {};
 function ckey(action, body) { return CK + (A.user ? A.user.uid : '') + '_' + action + '_' + JSON.stringify(body || {}); }
 function cacheClear() { FRESH = {}; try { Object.keys(localStorage).forEach(function (k) { if (k.indexOf(CK) === 0) localStorage.removeItem(k); }); } catch (e) {} }
@@ -86,7 +86,7 @@ function refreshPage() {   // newer data came: redraw, unless the user is typing
 }
 
 /* ---------------- shell ---------------- */
-var PAGES = [['overview', '▦', 'सारांश|Overview'], ['users', '👥', 'यूज़र|Users'], ['rules', '⚖', 'नियम व सत्र तिथियाँ|Rules & term dates'], ['workdays', '📅', 'कार्य-दिवस|Working days'], ['lists', '☰', 'सूचियाँ|Lists'], ['curriculum', '📚', 'पाठ्यक्रम|Curriculum'],
+var PAGES = [['overview', '▦', 'सारांश|Overview'], ['users', '👥', 'यूज़र|Users'], ['rules', '⚖', 'नियम व सत्र तिथियाँ|Rules & term dates'], ['workdays', '📅', 'कार्य-दिवस|Working days'], ['pre', '📋', 'प्रीलोड सूचियाँ|Preload lists'], ['lists', '☰', 'सूचियाँ|Lists'], ['curriculum', '📚', 'पाठ्यक्रम|Curriculum'],
   ['tickets', '📝', 'शिकायत / सुझाव|Complaint / Suggestions'], ['comments', '💬', 'टिप्पणियाँ|Comments'], ['logs', '🧾', 'लॉग|Logs']];
 function LL(p) { p = p.split('|'); return L(p[0], p[1]); }
 function shell() {
@@ -114,6 +114,8 @@ PAGE.overview = function (pg) {
     pg.innerHTML = (!o.curSheet ? '<div class="alert err">⚠ ' + ERR.nocur + '</div>' : '') +
       '<div class="kv">' + k(c.vts, L('VT खाते', 'VT accounts')) + k(c.profiles, L('VT प्रोफ़ाइल', 'VT profiles'), 'blue') + k(c.sections, L('कक्षाएँ', 'Classes'), 'gold') + k(c.sessions, L('सत्र एंट्री', 'Session entries'), 'teal') + k(c.checkins, 'Check-in') +
       k(c.ticketsOpen + ' / ' + c.tickets, L('खुली शिकायत / कुल', 'Open complaints / total'), 'red') + k(c.commentsOpen + ' / ' + c.comments, L('खुली टिप्पणी / कुल', 'Open comments / total'), 'gold') + '</div>' +
+      (o.preN === 0 ? '<div class="alert" style="margin-top:12px">📋 ' + L('VTP व स्कूल सूची अभी सर्वर पर नहीं है – फ़ोन ऐप के साथ आई सूची चला रहे हैं। "प्रीलोड सूचियाँ" पेज पर एक बार "ऐप वाली सूची सर्वर पर कॉपी करें" दबाएँ।', 'VTP and school lists are not on the server yet – phones use the list bundled with the app. On the "Preload lists" page press "Copy the app\'s list to the server" once.') + '</div>' : '') +
+      notSetupCard(o.notSetup || []) +
       '<div class="card" style="margin-top:12px"><h2>' + L('स्थिति', 'Status') + '</h2><p class="small">' + L('अंतिम sync: ', 'Last sync: ') + esc(o.lastSync || '—') + '<br>' + L('डैशबोर्ड आँकड़े बने: ', 'Dashboard data built: ') + fmtTs(o.snapAt) + '<br>' +
       L('नियम संस्करण: ', 'Rules version: ') + fmtTs(o.rulesVer) + ' · ' + L('पाठ्यक्रम संस्करण: ', 'Curriculum version: ') + fmtTs(o.curVer) + (o.curSheet ? '<br><a href="' + esc(o.curSheet) + '" target="_blank" rel="noopener">📚 VCT Curriculum Master ↗</a>' : '') + '</p></div>' +
       (h.ok ? '<div class="card"><h2>' + L('सिस्टम स्वास्थ्य', 'System health') + '</h2><p class="small">' + L('शीट सेल: ', 'Sheet cells: ') + h.cells.toLocaleString() + ' / ' + h.cellLimit.toLocaleString() + ' (' + Math.round(h.cells / h.cellLimit * 100) + '%)<br>Drive: ' + Math.round(h.driveUsed / 1e6) + ' MB / ' + Math.round(h.driveLimit / 1e9) + ' GB<br>' +
@@ -207,6 +209,124 @@ PAGE.rules = function (pg) {
     };
   });
 };
+
+/* ---------------- v2.2 VTs who have not finished setup ---------------- */
+function notSetupCard(list) {
+  if (!list.length) return '<div class="alert ok" style="margin-top:12px">✓ ' + L('सभी VT ने स्कूल और कक्षा जोड़ ली है', 'All VTs have added their school and classes') + '</div>';
+  var id = 'ns' + Date.now();
+  setTimeout(function () { var b = $('#' + id); if (b) b.onclick = function () { var t = '\ufeffUserID,Name,Mobile,Missing\r\n' + list.map(function (r) { return r.map(function (x) { return '"' + String(x).replace(/"/g, '""') + '"'; }).join(','); }).join('\r\n'); var a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([t], { type: 'text/csv;charset=utf-8' })); a.download = 'VCT_VTs_not_set_up.csv'; a.click(); }; }, 0);
+  return '<div class="card" style="margin-top:12px"><div class="row between"><h2 style="margin:0">⏳ ' + L('सेटअप अधूरा – ', 'Setup not done – ') + list.length + ' VT</h2><button class="btn ghost sm" id="' + id + '">⬇ CSV</button></div>' +
+    '<p class="tiny muted">' + L('Users tab के सक्रिय VT जिन्होंने अभी स्कूल या कक्षा नहीं जोड़ी।', 'Active VTs in the Users tab who have not added a school or class yet.') + '</p>' +
+    '<div class="tw" style="max-height:260px;overflow:auto"><table class="tbl"><tr><th>User ID</th><th>' + L('नाम', 'Name') + '</th><th>' + L('मोबाइल', 'Mobile') + '</th><th>' + L('बाकी', 'Missing') + '</th></tr>' +
+    list.map(function (r) { return '<tr><td><b>' + esc(r[0]) + '</b></td><td>' + esc(r[1]) + '</td><td>' + esc(r[2]) + '</td><td class="small">' + (r[3] === 'school' ? L('स्कूल + कक्षा', 'school + class') : L('कक्षा', 'class')) + '</td></tr>'; }).join('') + '</table></div></div>';
+}
+
+/* ---------------- v2.2 preload lists: VTP + schools (manual edit or Excel) ---------------- */
+var PRE_DEF = {
+  vtp: { name: 'VTP', cols: [['name', 'VTP Name', 'VTP का नाम']], key: function (r) { return String(r.name).trim().toLowerCase(); }, file: '../data/vtps.json', fromFile: function (d) { return d.map(function (x) { return { name: x }; }); } },
+  school: { name: L('स्कूल', 'Schools'), cols: [['udise', 'UDISE', 'UDISE'], ['name', 'School Name', 'स्कूल का नाम'], ['district', 'District', 'ज़िला'], ['block', 'Block', 'ब्लॉक']], key: function (r) { return String(r.udise).trim().replace(/^0+/, ''); }, file: '../data/schools.json', fromFile: function (d) { return d.map(function (x) { return { udise: x[0], name: x[1], district: x[2], block: x[3] || '' }; }); } }
+};
+function preCheck(kind, o) {
+  if (kind === 'vtp') return o.name && o.name.length >= 2 ? '' : L('VTP नाम', 'VTP name');
+  if (!/^\d{10,11}$/.test(o.udise)) return L('UDISE 10–11 अंक का हो', 'UDISE must be 10–11 digits');
+  if (!o.name || o.name.length < 3) return L('स्कूल का नाम', 'School name');
+  if (!o.district) return L('ज़िला', 'District');
+  return '';
+}
+function preClean(kind, x) { var o = {}; PRE_DEF[kind].cols.forEach(function (c) { o[c[0]] = String(x[c[0]] === undefined || x[c[0]] === null ? '' : x[c[0]]).replace(/^'/, '').replace(/\s+/g, ' ').trim(); }); if (kind === 'school') o.district = o.district.toUpperCase(); return o; }
+function needXlsx() { if (window.XLSX) return Promise.resolve(); return new Promise(function (ok, no) { var sc = document.createElement('script'); sc.src = 'https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js'; sc.onload = ok; sc.onerror = function () { no(new Error('xlsx')); }; document.head.appendChild(sc); }); }
+function saveBook(name, sheets) { needXlsx().then(function () { var wb = XLSX.utils.book_new(); sheets.forEach(function (s) { var ws = XLSX.utils.aoa_to_sheet(s[1]); ws['!cols'] = s[1][0].map(function () { return { wch: 28 }; }); XLSX.utils.book_append_sheet(wb, ws, s[0]); }); XLSX.writeFile(wb, name); }).catch(function () { toast(L('Excel लाइब्रेरी नहीं खुली – इंटरनेट जाँचें', 'Could not load the Excel library – check internet'), 4000); }); }
+PAGE.pre = function (pg) {
+  var kind = A.preKind || 'school', D = PRE_DEF[kind];
+  capi('adminPreList', { kind: kind }).then(function (r) {
+    if (!r.ok) return fail(r);
+    var rows = r.rows, used = r.used || {}, q = A.preQ || '', show = A.preShow || 'active', dist = A.preDist || '';
+    var dists = {}; if (kind === 'school') rows.forEach(function (x) { dists[x.district] = 1; });
+    var match = rows.filter(function (x) { return (show === 'all' || (show === 'active') === x.active) && (!dist || x.district === dist) && (!q || D.cols.map(function (c) { return x[c[0]]; }).join(' ').toLowerCase().indexOf(q.toLowerCase()) >= 0); });
+    var act = rows.filter(function (x) { return x.active; }).length;
+    pg.innerHTML = '<div class="alert">' + L('यहाँ बदली VTP और स्कूल सूची VT ऐप में अगली sync पर पहुँचती है (नए VT के सेटअप और प्रोफ़ाइल बदलने में)। निष्क्रिय करने पर पहले से जुड़े VT का डेटा नहीं बदलता। जॉब रोल / सेक्टर "पाठ्यक्रम" पेज से आते हैं।', 'VTP and school lists changed here reach the VT app at its next sync (for new setups and profile changes). Deactivating does not change VTs already linked. Job roles / sectors come from the "Curriculum" page.') + '</div>' +
+      '<div class="card"><div class="row between" style="flex-wrap:wrap;gap:6px"><span class="seg" id="pKind"><button type="button" data-v="school" class="' + (kind === 'school' ? 'on' : '') + '">🏫 ' + L('स्कूल', 'Schools') + '</button><button type="button" data-v="vtp" class="' + (kind === 'vtp' ? 'on' : '') + '">🏢 VTP</button></span>' +
+      '<span><button class="btn teal sm" id="pAdd">＋ ' + L('जोड़ें', 'Add') + '</button> <button class="btn ghost sm" id="pUp">⇪ ' + L('Excel अपलोड', 'Upload Excel') + '</button> <button class="btn ghost sm" id="pBlank">⬇ ' + L('खाली फ़ॉर्मेट', 'Blank format') + '</button> <button class="btn ghost sm" id="pAll">⬇ ' + L('पूरी सूची', 'Full list') + '</button></span></div>' +
+      (rows.length ? '' : '<div class="alert err" style="margin-top:8px">' + L('सर्वर पर यह सूची खाली है – फ़ोन अभी ऐप के साथ आई सूची चला रहे हैं।', 'This list is empty on the server – phones use the list bundled with the app.') + ' <button class="btn sm" id="pSeed">' + L('ऐप वाली सूची सर्वर पर कॉपी करें', 'Copy the app\'s list to the server') + '</button></div>') +
+      '<p class="small">' + L('कुल ', 'Total ') + rows.length + ' · ' + L('सक्रिय ', 'active ') + act + ' · ' + L('निष्क्रिय ', 'inactive ') + (rows.length - act) + (r.version ? ' · ' + L('संस्करण ', 'version ') + fmtTs(r.version) : '') + '</p>' +
+      '<div class="row" style="gap:6px;flex-wrap:wrap"><input id="pQ" placeholder="🔍 ' + L('खोजें (UDISE, नाम, ज़िला…)', 'Search (UDISE, name, district…)') + '" value="' + esc(q) + '" style="flex:1;min-width:200px">' +
+      (kind === 'school' ? '<select id="pDist" style="max-width:200px"><option value="">' + L('सभी ज़िले', 'All districts') + '</option>' + Object.keys(dists).sort().map(function (d) { return '<option' + (d === dist ? ' selected' : '') + '>' + esc(d) + '</option>'; }).join('') + '</select>' : '') +
+      '<select id="pShow" style="max-width:150px"><option value="active"' + (show === 'active' ? ' selected' : '') + '>' + L('सक्रिय', 'Active') + '</option><option value="inactive"' + (show === 'inactive' ? ' selected' : '') + '>' + L('निष्क्रिय', 'Inactive') + '</option><option value="all"' + (show === 'all' ? ' selected' : '') + '>' + L('सभी', 'All') + '</option></select></div>' +
+      '<div class="tw" style="margin-top:8px"><table class="tbl"><tr>' + D.cols.map(function (c) { return '<th>' + esc(L(c[2], c[1])) + '</th>'; }).join('') + '<th>' + L('VT', 'VTs') + '</th><th>' + L('स्थिति', 'Status') + '</th><th></th></tr>' +
+      match.slice(0, 300).map(function (x) { var k = D.key(x), u = used[k] || [];
+        return '<tr>' + D.cols.map(function (c) { return '<td' + (c[0] === 'udise' ? ' class="small"' : '') + '>' + esc(x[c[0]]) + '</td>'; }).join('') + '<td class="small">' + (u.length ? u.length : '') + '</td><td class="small">' + (x.active ? '✓ ' + L('सक्रिय', 'active') : '✕ ' + L('निष्क्रिय', 'inactive')) + '</td>' +
+          '<td style="white-space:nowrap"><button class="btn ghost sm" data-ed="' + esc(k) + '">✎</button> <button class="btn ' + (x.active ? 'red' : 'teal') + ' sm" data-tg="' + esc(k) + '">' + (x.active ? L('निष्क्रिय करें', 'Deactivate') : L('सक्रिय करें', 'Activate')) + '</button></td></tr>'; }).join('') +
+      '</table></div>' + (match.length > 300 ? '<p class="tiny muted">' + L('पहले 300 दिखाए – खोज से छाँटें', 'First 300 shown – narrow with search') + ' (' + match.length + ')</p>' : '') + '</div>';
+    var byKey = {}; rows.forEach(function (x) { byKey[D.key(x)] = x; });
+    $$('#pKind button').forEach(function (b) { b.onclick = function () { A.preKind = b.dataset.v; A.preQ = ''; A.preDist = ''; go('pre'); }; });
+    var qi = $('#pQ'); qi.oninput = function () { clearTimeout(A._pq); A._pq = setTimeout(function () { A.preQ = qi.value; A.dirty = false; go('pre'); setTimeout(function () { var n = $('#pQ'); if (n) { n.focus(); n.setSelectionRange(n.value.length, n.value.length); } }, 30); }, 400); };
+    if ($('#pDist')) $('#pDist').onchange = function () { A.preDist = this.value; go('pre'); };
+    $('#pShow').onchange = function () { A.preShow = this.value; go('pre'); };
+    $('#pAdd').onclick = function () { preEdit(kind, null, used); };
+    $$('[data-ed]').forEach(function (b) { b.onclick = function () { preEdit(kind, byKey[b.dataset.ed], used); }; });
+    $$('[data-tg]').forEach(function (b) { b.onclick = function () { preToggle(kind, byKey[b.dataset.tg], used[b.dataset.tg] || []); }; });
+    $('#pBlank').onclick = function () {
+      saveBook('VCT_' + (kind === 'vtp' ? 'VTP' : 'School') + '_list_format.xlsx', [[kind === 'vtp' ? 'VTP' : 'Schools', [D.cols.map(function (c) { return c[1]; })]],
+        [L('निर्देश', 'Instructions'), [[L('निर्देश', 'Instructions')], [L('पहली शीट की पहली पंक्ति (कॉलम नाम) न बदलें।', 'Do not change the first row (column names) of the first sheet.')], [kind === 'vtp' ? L('हर पंक्ति में एक VTP का पूरा नाम।', 'One full VTP name per row.') : L('UDISE 10–11 अंक; ज़िला UDISE सूची जैसा; ब्लॉक वैकल्पिक।', 'UDISE 10–11 digits; district as in UDISE; block optional.')], [L('जो पंक्ति सूची में पहले से है (वही UDISE / नाम) वह बदल जाएगी; नई जुड़ जाएगी। अपलोड से कुछ हटता नहीं – हटाने के लिए "निष्क्रिय करें"।', 'Rows already in the list (same UDISE / name) are updated; new ones are added. Upload never removes – use "Deactivate".')]]]]);
+    };
+    $('#pAll').onclick = function () { saveBook('VCT_' + (kind === 'vtp' ? 'VTP' : 'School') + '_list.xlsx', [[kind === 'vtp' ? 'VTP' : 'Schools', [D.cols.map(function (c) { return c[1]; }).concat(['Active'])].concat(rows.map(function (x) { return D.cols.map(function (c) { return x[c[0]]; }).concat([x.active ? 'Yes' : 'No']); }))]]); };
+    $('#pUp').onclick = function () { preUpload(kind, rows); };
+    var seed = $('#pSeed'); if (seed) seed.onclick = function () {
+      seed.disabled = true; fetch(D.file, { cache: 'no-cache' }).then(function (x) { return x.json(); }).then(function (d) {
+        return api('adminPreBulk', { kind: kind, rows: D.fromFile(d), skipBad: true });
+      }).then(function (x) { if (!x.ok) return fail(x); toast(L('कॉपी ✓ ', 'Copied ✓ ') + x.add + (x.skipped ? ' · ' + L('छोड़ी ', 'skipped ') + x.skipped : ''), 5000); go('pre'); }).catch(function () { seed.disabled = false; toast(L('ऐप वाली सूची नहीं खुली', 'Could not read the app list'), 4000); });
+    };
+  });
+};
+function preEdit(kind, x, used) {
+  var D = PRE_DEF[kind];
+  modal('<h2>' + (x ? L('बदलें', 'Edit') : L('जोड़ें', 'Add')) + ' – ' + esc(D.name) + '</h2>' + D.cols.map(function (c) { return '<label>' + esc(L(c[2], c[1])) + (c[0] === 'block' ? '' : ' <span class="req">*</span>') + '</label><input id="pe_' + c[0] + '" value="' + esc(x ? x[c[0]] : '') + '"' + (c[0] === 'udise' ? ' inputmode="numeric" maxlength="11"' : '') + '>'; }).join('') +
+    (x && (used[D.key(x)] || []).length ? '<p class="small muted">' + L('इससे जुड़े VT: ', 'VTs linked: ') + esc((used[D.key(x)] || []).join(', ')) + '<br>' + L('नाम बदलने से उनकी प्रोफ़ाइल अपने-आप नहीं बदलती।', 'Changing the name does not change their profiles automatically.') + '</p>' : '') +
+    '<div class="row" style="gap:8px;margin-top:12px"><button class="btn ghost" id="peNo">' + L('रद्द करें', 'Cancel') + '</button><button class="btn" id="peOk">Submit</button></div>');
+  $('#peNo').onclick = closeModal;
+  $('#peOk').onclick = function () {
+    var o = {}; D.cols.forEach(function (c) { o[c[0]] = $('#pe_' + c[0]).value; }); o = preClean(kind, o);
+    var err = preCheck(kind, o); if (err) return toast(err, 4000);
+    api('adminPreSave', { kind: kind, row: o, origKey: x ? D.key(x) : '' }).then(function (r) { if (!r.ok) return fail(r); closeModal(); toast(L('जमा ✓', 'Submitted ✓')); go('pre'); });
+  };
+}
+function preToggle(kind, x, users) {
+  var D = PRE_DEF[kind], on = !x.active, send = function () { api('adminPreSave', { kind: kind, row: x, origKey: D.key(x), active: on }).then(function (r) { if (!r.ok) return fail(r); closeModal(); toast(L('जमा ✓', 'Submitted ✓')); go('pre'); }); };
+  if (on || !users.length) return send();
+  modal('<h2>⚠ ' + L('पहले से इस्तेमाल में', 'Already in use') + '</h2><p><b>' + esc(x.name) + '</b> ' + L('इन ', 'is used by these ') + users.length + L(' VT की प्रोफ़ाइल में है:', ' VT profile(s):') + '</p><div class="small" style="max-height:220px;overflow:auto;background:var(--pearl);padding:8px;border-radius:8px">' + users.map(esc).join('<br>') + '</div>' +
+    '<p class="small">' + L('निष्क्रिय करने पर इनका डेटा और प्रोफ़ाइल वैसे ही रहेंगे; यह सिर्फ़ नए सेटअप की सूची से हटेगा।', 'Deactivating keeps their data and profiles; it only leaves the list for new setups.') + '</p>' +
+    '<div class="row" style="gap:8px"><button class="btn ghost" id="tgNo">' + L('रद्द करें', 'Cancel') + '</button><button class="btn red" id="tgOk">' + L('फिर भी निष्क्रिय करें', 'Deactivate anyway') + '</button></div>');
+  $('#tgNo').onclick = closeModal; $('#tgOk').onclick = send;
+}
+function preUpload(kind, rows) {
+  var D = PRE_DEF[kind], inp = document.createElement('input'); inp.type = 'file'; inp.accept = '.xlsx,.xls,.csv';
+  inp.onchange = function () {
+    var f = inp.files[0]; if (!f) return;
+    needXlsx().then(function () { return f.arrayBuffer(); }).then(function (buf) {
+      var wb = XLSX.read(buf, { type: 'array' }), aoa = XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], { header: 1, defval: '', raw: false });
+      var head = (aoa[0] || []).map(function (h) { return String(h).trim().toLowerCase(); }), idx = {};
+      D.cols.forEach(function (c) { idx[c[0]] = head.indexOf(c[1].toLowerCase()); if (idx[c[0]] < 0) idx[c[0]] = head.findIndex(function (h) { return h.indexOf(c[0] === 'name' && kind === 'school' ? 'school' : c[0] === 'name' ? 'vtp' : c[0]) >= 0; }); });
+      var miss = D.cols.filter(function (c) { return c[0] !== 'block' && idx[c[0]] < 0; }); if (miss.length) return toast(L('कॉलम नहीं मिला: ', 'Column not found: ') + miss.map(function (c) { return c[1]; }).join(', ') + L(' – खाली फ़ॉर्मेट इस्तेमाल करें', ' – use the blank format'), 6000);
+      var byKey = {}; rows.forEach(function (x) { byKey[D.key(x)] = x; });
+      var list = [], add = 0, upd = 0, same = 0, bad = [], seen = {};
+      aoa.slice(1).forEach(function (r, i) {
+        if (!r.some(function (v) { return String(v).trim(); })) return;
+        var o = {}; D.cols.forEach(function (c) { o[c[0]] = idx[c[0]] >= 0 ? r[idx[c[0]]] : ''; }); o = preClean(kind, o);
+        var err = preCheck(kind, o), k = D.key(o); if (!err && seen[k]) err = L('फ़ाइल में दोहराया', 'Repeated in file'); seen[k] = 1;
+        if (err) return bad.push([i + 2, err, D.cols.map(function (c) { return o[c[0]]; }).join(' · ')]);
+        var ex = byKey[k]; if (!ex) add++; else if (D.cols.some(function (c) { return String(ex[c[0]]) !== String(o[c[0]]); }) || !ex.active) upd++; else same++;
+        list.push(o);
+      });
+      modal('<h2>⇪ ' + L('अपलोड की जाँच', 'Upload preview') + ' – ' + esc(D.name) + '</h2><p class="small">' + esc(f.name) + '</p>' +
+        '<div class="kv"><div class="kpi"><div class="v">' + add + '</div><div class="l">' + L('नई', 'New') + '</div></div><div class="kpi gold"><div class="v">' + upd + '</div><div class="l">' + L('बदलेंगी', 'Will change') + '</div></div><div class="kpi blue"><div class="v">' + same + '</div><div class="l">' + L('पहले जैसी', 'Unchanged') + '</div></div><div class="kpi red"><div class="v">' + bad.length + '</div><div class="l">' + L('त्रुटि (छोड़ी जाएँगी)', 'Errors (skipped)') + '</div></div></div>' +
+        (bad.length ? '<div class="tw" style="max-height:200px;overflow:auto;margin-top:8px"><table class="tbl"><tr><th>' + L('पंक्ति', 'Row') + '</th><th>' + L('त्रुटि', 'Error') + '</th><th>' + L('डेटा', 'Data') + '</th></tr>' + bad.slice(0, 200).map(function (b) { return '<tr><td>' + b[0] + '</td><td class="small">' + esc(b[1]) + '</td><td class="small">' + esc(b[2]) + '</td></tr>'; }).join('') + '</table></div>' : '') +
+        '<p class="small muted">' + L('अपलोड से कोई पंक्ति हटती नहीं।', 'Upload never removes a row.') + '</p><div class="row" style="gap:8px"><button class="btn ghost" id="upNo">' + L('रद्द करें', 'Cancel') + '</button><button class="btn" id="upOk"' + (add + upd ? '' : ' disabled') + '>Submit (' + (add + upd) + ')</button></div>');
+      $('#upNo').onclick = closeModal;
+      $('#upOk').onclick = function () { this.disabled = true; api('adminPreBulk', { kind: kind, rows: list, skipBad: true }).then(function (x) { if (!x.ok) return fail(x); closeModal(); toast(L('जमा ✓ नई ', 'Submitted ✓ new ') + x.add + L(', बदली ', ', changed ') + x.upd, 5000); go('pre'); }); };
+    }).catch(function () { toast(L('फ़ाइल नहीं पढ़ी जा सकी', 'Could not read the file'), 4000); });
+  };
+  inp.click();
+}
 
 /* ---------------- v2.1 working days per month ---------------- */
 var MONTHS = ['जनवरी|January', 'फ़रवरी|February', 'मार्च|March', 'अप्रैल|April', 'मई|May', 'जून|June', 'जुलाई|July', 'अगस्त|August', 'सितंबर|September', 'अक्टूबर|October', 'नवंबर|November', 'दिसंबर|December'];

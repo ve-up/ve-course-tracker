@@ -98,9 +98,9 @@ function loadState() {
 function getJSON(url) { return fetch(url, { cache: 'no-cache' }).then(function (r) { if (!r.ok) throw new Error(r.status); return r.json(); }); }
 /* job roles, rules and lists: from the server (Admin app / VCT Curriculum Master) once received, else the copy bundled with the app */
 function loadStatic() {
-  return Promise.all([getJSON('data/jobroles.json'), getJSON('data/vtps.json'), kvGet('srv')]).then(function (r) {
-    var srv = r[2] || {};
-    S.srv = srv; S.jobroles = (srv.jobroles && srv.jobroles.length ? srv.jobroles : r[0]).filter(function (j) { return j.active !== false; }); S.vtps = r[1];
+  return Promise.all([getJSON('data/jobroles.json'), getJSON('data/vtps.json'), kvGet('srv'), kvGet('pre')]).then(function (r) {
+    var srv = r[2] || {}; S.pre = r[3] || null;
+    S.srv = srv; S.jobroles = (srv.jobroles && srv.jobroles.length ? srv.jobroles : r[0]).filter(function (j) { return j.active !== false; }); S.vtps = S.pre && S.pre.vtps && S.pre.vtps.length ? S.pre.vtps : r[1];
     applyRules(srv.rules); applyLists(srv.lists);
   });
 }
@@ -108,17 +108,18 @@ function loadStatic() {
 function bootstrap(force) {
   if (!apiReady() || !S.user || S.user.demo || !isOnline() || S.authError) return Promise.resolve(false);
   var srv = S.srv || {}, codes = {}; mySections().forEach(function (s) { codes[s.jr] = 1; });
-  return api('bootstrap', { rulesVer: force ? '' : srv.rulesVer, curVer: force ? '' : srv.curVer, codes: Object.keys(codes) }, 60000).then(function (r) {
+  return api('bootstrap', { rulesVer: force ? '' : srv.rulesVer, curVer: force ? '' : srv.curVer, preVer: force ? '' : (S.pre && S.pre.ver) || '', codes: Object.keys(codes) }, 60000).then(function (r) {
     if (!r || !r.ok) return false;
     var ch = [];
     if (r.rules) { srv.rules = r.rules; srv.lists = r.lists; srv.rulesVer = r.rulesVer; applyRules(r.rules); applyLists(r.lists); }
     if (r.jobroles) { srv.jobroles = r.jobroles; srv.curVer = r.curVer; S.jobroles = r.jobroles.filter(function (j) { return j.active !== false; }); }
     Object.keys(r.cur || {}).forEach(function (code) { var c = r.cur[code]; c.id = code; c.ver = r.curVer; S.cur[code] = c; ch.push(DB.put('cur', c)); });
+    if (r.pre) { S.pre = { ver: r.preVer, vtps: r.pre.vtps || [], schools: r.pre.schools || [] }; ch.push(kvSet('pre', S.pre)); if (S.pre.vtps.length) S.vtps = S.pre.vtps; if (S.pre.schools.length) S.schools = null; }   // v2.2 lists from the Admin app
     S.srv = srv; ch.push(kvSet('srv', srv));
     return Promise.all(ch).then(function () { return true; });
   }).catch(function () { return false; });
 }
-function loadSchools() { if (S.schools) return Promise.resolve(S.schools); return getJSON('data/schools.json').then(function (s) { S.schools = s; return s; }); }
+function loadSchools() { if (S.schools) return Promise.resolve(S.schools); if (S.pre && S.pre.schools && S.pre.schools.length) { S.schools = S.pre.schools; return Promise.resolve(S.schools); } return getJSON('data/schools.json').then(function (s) { S.schools = s; return s; }); }
 function role(code) { return S.jobroles.filter(function (j) { return j.code === code; })[0]; }
 function ensureCurriculum(code) {
   if (S.cur[code]) return Promise.resolve(S.cur[code]);
@@ -442,7 +443,7 @@ function viewSetup() {
     '<div class="card"><div class="q"><span class="stepno">1</span>' + L('आप', 'You') + ' ' + qh('me') + '</div>' +
     '<label>' + L('नाम', 'Name') + ' <span class="req">*</span></label><input id="pName" maxlength="80" value="' + esc(p.name) + '">' +
     '<label>' + L('मोबाइल नंबर', 'Mobile number') + ' <span class="req">*</span></label><input id="pMob" inputmode="numeric" maxlength="10" value="' + esc(p.mobile) + '">' +
-    '<label>' + L('VTP (प्रशिक्षण प्रदाता)', 'VTP (training provider)') + ' <span class="req">*</span> ' + qh('vtp') + '</label><select id="pVtp"><option value="">— ' + L('चुनें', 'Select') + ' —</option>' + S.vtps.map(function (v) { return opt(v, v, p.vtp); }).join('') + '</select></div>' +
+    '<label>' + L('VTP (प्रशिक्षण प्रदाता)', 'VTP (training provider)') + ' <span class="req">*</span> ' + qh('vtp') + '</label><select id="pVtp"><option value="">— ' + L('चुनें', 'Select') + ' —</option>' + (p.vtp && S.vtps.indexOf(p.vtp) < 0 ? [p.vtp] : []).concat(S.vtps).map(function (v) { return opt(v, v, p.vtp); }).join('') + '</select></div>' +
     '<div class="card"><div class="q"><span class="stepno">2</span>' + L('विद्यालय', 'School') + ' ' + qh('school') + '</div>' +
     (p.udise ? '<div class="alert ok"><b>' + esc(p.school) + '</b><br>UDISE ' + esc(p.udise) + ' · ' + esc(p.district) + (p.block ? ' · ' + esc(p.block) : '') + '</div>' : '') +
     (locked ? '<p class="small muted">' + L('इस स्कूल पर एंट्री हो चुकी है, इसलिए स्कूल बदला नहीं जा सकता।', 'Entries exist for this school, so it cannot be changed.') + '</p>' : '<div id="schoolPick"><p class="small muted">' + L('स्कूल सूची लोड हो रही है…', 'Loading school list…') + '</p></div>') + '</div>' +
@@ -522,8 +523,8 @@ function sectionModal(s, school) {
     (hasData ? '<div class="alert">' + esc(secLabel(s)) + '<br><span class="small">' + L('इस कक्षा की एंट्री हो चुकी है – सिर्फ़ पीरियड और नामांकन बदल सकते हैं।', 'Entries exist – only periods and enrolment can be changed.') + '</span></div>' :
       '<label>' + L('सेक्टर', 'Sector') + ' <span class="req">*</span> ' + qh('sector') + '</label><select id="mSector"><option value="">— ' + L('सेक्टर चुनें', 'Select sector') + ' —</option>' + Object.keys(sectors).sort().map(function (x) { return opt(x, x, d.sector); }).join('') + '</select>' +
       '<div id="jrBox"></div><div id="clsBox"></div>') +
-    '<div class="stp-row"><span class="lbl">' + L('VE पीरियड / सप्ताह', 'VE periods / week') + ' ' + qh('ppw') + '</span>' + stepper('mPpw', s ? s.ppw : 6, 1, 20) + '</div>' +
-    '<div class="stp-row"><span class="lbl">' + L('मिनट / पीरियड', 'Minutes / period') + '</span>' + stepper('mMpp', s ? s.mpp : 40, 20, 90, 5) + '</div>' +
+    '<div class="stp-row"><span class="lbl">' + L('सामान्यतः प्रत्येक सप्ताह VE की कितनी कक्षाएँ चलती है?', 'Usually how many VE classes run each week?') + ' ' + qh('ppw') + '</span>' + stepper('mPpw', s ? s.ppw : 6, 1, 20) + '</div>' +
+    '<div class="stp-row"><span class="lbl">' + L('सामान्यतः प्रत्येक Period कितने मिनट का होता है?', 'Usually how many minutes is each period?') + ' ' + qh('mpp') + '</span>' + stepper('mMpp', s ? s.mpp : 45, 20, 90, 5) + '</div>' +
     '<label>' + L('VE में नामांकित छात्र', 'Students enrolled in VE') + ' ' + qh('enrol') + '</label>' +
     '<div class="stp-row"><span class="lbl">👦 ' + L('बालक', 'Boys') + '</span>' + stepper('mEnB', s ? s.enB : 0, 0, 150) + '</div>' +
     '<div class="stp-row"><span class="lbl">👧 ' + L('बालिका', 'Girls') + '</span>' + stepper('mEnG', s ? s.enG : 0, 0, 150) + '</div>' +
@@ -645,7 +646,7 @@ function deriveSession(f, sec) {
   f.cards = (f.cards || []).slice(0, Math.max(0, f.periods));
   var sp = kpCardSplit(f.cards), los = [];
   f.cards.forEach(function (c) { if (c.lo && los.indexOf(c.lo) < 0) los.push(c.lo); });
-  f.los = los; f.split = sp; f.hours = r1(f.periods * num(f.mpp) / 60);
+  if (f.periods && !f.mins) f.mins = f.periods * num(f.mpp); if (f.periods) f.mpp = f.mins / f.periods; f.los = los; f.split = sp; f.hours = r1(num(f.mins) / 60);
   var th = 0, pr = 0; Object.keys(sp).forEach(function (k) { th += sp[k].th; pr += sp[k].pr; });
   f.stype = th + pr === 0 ? 'Remedial' : th > 0 && pr > 0 ? 'Mixed' : pr > 0 ? 'Practical' : 'Theory';
   f.ticks = (f.ticks || []).filter(function (t) { return los.indexOf(t.split('|')[0]) >= 0; });
@@ -661,7 +662,7 @@ function viewSession() {
   if (!isSetupDone()) return route('#setup');
   var pre = S._newSes || {}; S._newSes = null;
   var secs = mySections(), sec0 = (pre.secId && findSec(pre.secId)) || secs.filter(function (s) { return !entryFor(s, today()); })[0] || secs[0];
-  var f = { id: newId('SES'), vt: S.user.uid, type: 'session', date: pre.date || today(), secId: sec0.id, held: true, periods: 1, mpp: sec0.mpp, cards: [], ticks: [], done: {}, presB: sec0.enB, presG: sec0.enG, remarks: '' };
+  var f = { id: newId('SES'), vt: S.user.uid, type: 'session', date: pre.date || today(), secId: sec0.id, held: true, periods: 1, mpp: sec0.mpp || 45, mins: sec0.mpp || 45, cards: [], ticks: [], done: {}, presB: sec0.enB, presG: sec0.enG, remarks: '' };
   function fillCards(sec) {
     var tab = loTable(sec, f.id), sg = loSuggest(sec, tab), def = sg.going[0] || sg.next[0] || sg.unver[0] || '';
     while (f.cards.length < f.periods) {
@@ -708,10 +709,11 @@ function viewSession() {
       h += '<div class="q"><span class="stepno">' + (n++) + '</span>' + L('क्यों नहीं हुई?', 'Why not held?') + ' ' + qh('reason') + '</div>' + chipRow('reason', NOT_HELD.map(function (r) { return [r[0], LL(r[1])]; }), f.reason) +
         '<div id="rOther" class="' + (f.reason === 'Other' ? '' : 'hidden') + '"><label>' + L('कारण लिखें', 'Write the reason') + '</label><input id="sReasonTxt" maxlength="100" value="' + esc(f.reasonOther || '') + '"></div>';
     } else {
-      h += '<div class="q"><span class="stepno">' + (n++) + '</span>' + L('कितना समय पढ़ाया?', 'How much time was taught?') + ' ' + qh('time') + '</div>' +
+      h += '<div class="q"><span class="stepno">' + (n++) + '</span>' + L('आज कितने period संचालित किए गए?', 'How many periods were held today?') + ' ' + qh('time') + '</div>' +
         '<div class="seg" id="sPer">' + [1, 2, 3, 4].map(function (k) { return '<button type="button" data-v="' + k + '" class="' + (f.periods === k ? 'on' : '') + '">' + k + ' ' + L('पीरियड', 'period') + '</button>'; }).join('') + '</div>' +
-        '<div class="stp-row"><span class="lbl">' + L('मिनट / पीरियड', 'Minutes / period') + '</span>' + stepper('sMpp', f.mpp, 20, 90, 5) + '</div>' +
-        '<p class="small" style="margin:0">= <b>' + (f.periods * f.mpp) + L(' मिनट', ' min') + ' (' + r1(f.periods * f.mpp / 60) + L(' घंटे', ' h') + ')</b></p>' +
+        '<div class="q"><span class="stepno">' + (n++) + '</span>' + L('कुल कितने मिनट पढ़ाया गया?', 'Total minutes taught?') + ' ' + qh('mins') + '</div>' +
+        '<div class="stp-row"><span class="lbl">' + L('कुल मिनट', 'Total minutes') + '</span>' + stepper('sMins', f.mins, 10, f.periods * 90, 5) + '</div>' +
+        '<p class="small" style="margin:0">= <b>' + r1(f.mins / 60) + L(' घंटे', ' h') + '</b>' + (f.periods > 1 ? ' · ' + L('हर पीरियड ≈ ', 'each period ≈ ') + r1(f.mins / f.periods) + L(' मि.', ' min') : '') + '</p>' +
         '<div class="q"><span class="stepno">' + (n++) + '</span>' + L('क्या पढ़ाया? (हर पीरियड का LO)', 'What was taught? (LO of each period)') + ' ' + qh('lotype') + '</div>';
       f.cards.forEach(function (c, k) {
         h += '<div class="pcard"><b class="small">' + L('पीरियड ', 'Period ') + (k + 1) + '</b>' + loBtn(tab, k, c.lo) +
@@ -739,20 +741,20 @@ function viewSession() {
   function collect() {
     var r = $('#sRem'); f.remarks = r ? r.value.trim() : f.remarks;
     var ro = $('#sReasonTxt'); if (ro) f.reasonOther = ro.value.trim();
-    var m = $('#sMpp'); if (m) f.mpp = Math.max(20, Math.min(90, num(m.value, f.mpp)));
+    var m = $('#sMins'); if (m) { var v = Math.max(10, Math.min(f.periods * 90, num(m.value, f.mins))); if (v !== f.mins) f.minsEdited = true; f.mins = v; } if (f.periods) f.mpp = Math.round(f.mins / f.periods * 100) / 100;
     var b = $('#sPB'), g = $('#sPG'); if (b) f.presB = num(b.value); if (g) f.presG = num(g.value);
     var rn = $('#sRemN'); if (rn) f.remN = num(rn.value);
     f.dirty = true;
   }
   function bind(sec) {
     var main = $('#main');
-    bindChipRow(main, 'sec', function (v) { collect(); var s = findSec(v); f.secId = v; f.cards = []; f.ticks = []; f.done = {}; f.mpp = s.mpp; f.presB = s.enB; f.presG = s.enG; f.periods = 1; ensureCurriculum(s.jr).then(draw); });
+    bindChipRow(main, 'sec', function (v) { collect(); var s = findSec(v); f.secId = v; f.cards = []; f.ticks = []; f.done = {}; f.mpp = s.mpp || 45; f.mins = s.mpp || 45; f.minsEdited = false; f.presB = s.enB; f.presG = s.enG; f.periods = 1; ensureCurriculum(s.jr).then(draw); });
     bindChipRow(main, 'date', function (v) { collect(); f.date = v; draw(); });
     $$('#sHeld button').forEach(function (b) { b.onclick = function () { collect(); f.held = b.dataset.v === '1'; draw(); }; });
     if (!f.held) { bindChipRow(main, 'reason', function (v) { f.reason = v; $('#rOther').classList.toggle('hidden', v !== 'Other'); }); }
     else {
-      $$('#sPer button').forEach(function (b) { b.onclick = function () { collect(); f.periods = Number(b.dataset.v); draw(); }; });
-      bindSteppers(main, function (id) { collect(); if (id === 'sMpp') draw(); else { if ($('#sTot')) $('#sTot').textContent = (f.presB + f.presG) + ' / ' + (sec.enB + sec.enG); if (id !== 'sRemN' && $('#sRemN')) draw(); } });
+      $$('#sPer button').forEach(function (b) { b.onclick = function () { collect(); f.periods = Number(b.dataset.v); var sm = findSec(f.secId); if (!f.minsEdited) f.mins = f.periods * ((sm && sm.mpp) || 45); f.mins = Math.max(10, Math.min(f.periods * 90, f.mins)); f.mpp = Math.round(f.mins / f.periods * 100) / 100; draw(); }; });
+      bindSteppers(main, function (id) { collect(); if (id === 'sMins') draw(); else { if ($('#sTot')) $('#sTot').textContent = (f.presB + f.presG) + ' / ' + (sec.enB + sec.enG); if (id !== 'sRemN' && $('#sRemN')) draw(); } });
       $$('[data-clo]').forEach(function (btn) {
         btn.onclick = function () {
           collect(); var k = +btn.dataset.clo;
@@ -781,6 +783,7 @@ function validateSession(f, sec) {
     f.periods = 0; f.hours = 0; f.cards = []; f.los = []; f.split = {}; f.stype = ''; f.remN = 0; f.ticks = []; f.done = {}; f.loStatus = {}; f.presB = 0; f.presG = 0;
   } else {
     if (!(f.periods >= 1)) e.push(L('पीरियड संख्या चुनें', 'Choose periods'));
+    if (!(f.mins >= 10 && f.mins <= f.periods * 90)) e.push(L('कुल मिनट 10 से ' + f.periods * 90 + ' के बीच भरें', 'Total minutes must be 10 to ' + f.periods * 90));
     if (f.periods > sec.ppw) e.push(L('पीरियड कक्षा के साप्ताहिक पीरियड (' + sec.ppw + ') से अधिक (V5)', 'Periods exceed the weekly periods of the class (' + sec.ppw + ') (V5)'));
     if (!(f.present >= 1)) e.push(L('कम से कम 1 छात्र उपस्थित होना चाहिए (V6)', 'At least 1 student must be present (V6)'));
     if (f.cards.some(function (c) { return c.t === 'rev'; }) && !(f.remN >= 1 && f.remN <= f.present)) e.push(L('उपचारात्मक पढ़ाए छात्रों की संख्या भरें (1 से उपस्थित छात्रों तक)', 'Enter how many students got remedial teaching (1 to present)'));
@@ -809,7 +812,7 @@ function validateSession(f, sec) {
   if (f.late) w.push('W7 ' + L('देर से एंट्री के रूप में दर्ज होगी', 'Will be recorded as a late entry'));
   if (e.length) return alertBox(L('कृपया सुधारें', 'Please fix'), '<div class="alert err">' + e.map(esc).join('<br>') + '</div>');
   var m = num(f.mpp), sum = '<div class="small" style="background:var(--pearl);border-radius:8px;padding:8px;margin-bottom:8px"><b>' + esc(secLabel(sec)) + '</b> · ' + wday(f.date) + ' ' + fmtDate(f.date) + '<br>' +
-    (f.held ? f.periods + L(' पीरियड × ', ' period(s) × ') + m + L(' मि.', ' min') + ' = ' + f.hours + L(' घं.', ' h') + '<br>' + f.los.map(function (id) { var sp = f.split[id], lo = after.map[id].lo; return esc(loShort(lo)) + ': ' + (sp.th ? L('थ्योरी ', 'theory ') + Math.round(sp.th * m) + L(' मि. ', ' min ') : '') + (sp.pr ? L('प्रैक्टिकल ', 'practical ') + Math.round(sp.pr * m) + L(' मि. ', ' min ') : '') + (sp.rev ? L('उपचारात्मक ', 'remedial ') + Math.round(sp.rev * m) + L(' मि.', ' min') + (f.remN ? ' (' + f.remN + L(' छात्र', ' students') + ')' : '') : '') + (f.done[id] ? ' · <b>🎉 ' + L('LO पूरा', 'LO complete') + '</b>' : ''); }).join('<br>') + '<br>' + L('उपस्थित: बालक ', 'Present: boys ') + f.presB + L(', बालिका ', ', girls ') + f.presG + ' (' + f.present + '/' + f.enrolled + ')'
+    (f.held ? f.periods + L(' पीरियड · कुल ', ' period(s) · total ') + Math.round(num(f.mins) || f.periods * m) + L(' मि.', ' min') + ' = ' + f.hours + L(' घं.', ' h') + '<br>' + f.los.map(function (id) { var sp = f.split[id], lo = after.map[id].lo; return esc(loShort(lo)) + ': ' + (sp.th ? L('थ्योरी ', 'theory ') + Math.round(sp.th * m) + L(' मि. ', ' min ') : '') + (sp.pr ? L('प्रैक्टिकल ', 'practical ') + Math.round(sp.pr * m) + L(' मि. ', ' min ') : '') + (sp.rev ? L('उपचारात्मक ', 'remedial ') + Math.round(sp.rev * m) + L(' मि.', ' min') + (f.remN ? ' (' + f.remN + L(' छात्र', ' students') + ')' : '') : '') + (f.done[id] ? ' · <b>🎉 ' + L('LO पूरा', 'LO complete') + '</b>' : ''); }).join('<br>') + '<br>' + L('उपस्थित: बालक ', 'Present: boys ') + f.presB + L(', बालिका ', ', girls ') + f.presG + ' (' + f.present + '/' + f.enrolled + ')'
       : L('नहीं हुई – ', 'Not held – ') + esc(f.reason === 'Other' ? f.reasonOther : LL(NOT_HELD.filter(function (r) { return r[0] === f.reason; })[0][1]))) + '</div>';
   var w2 = w.filter(function (x, i) { return w.indexOf(x) === i; });
   confirmBox(L('जमा करें?', 'Submit?'), sum + (w2.length ? '<div class="alert">' + w2.map(esc).join('<br>') + '</div>' : '') + '<p class="tiny muted">' + L('जमा करने के बाद बदल नहीं सकते; गलती हो तो Void करके दोबारा भरें।', 'After submit it cannot be edited; if wrong, void it and fill again.') + '</p>', L('हाँ, जमा करें', 'Yes, submit'), 'teal').then(function (ok) {
@@ -885,7 +888,7 @@ function entryDetail(id) {
   var m = num(f.mpp);
   modal('<h2>' + esc(sec ? secLabel(sec) : f.jrName) + '</h2><p class="small muted">' + wday(f.date) + ' ' + fmtDate(f.date) + ' · ' + L('जमा: ', 'Submitted: ') + fmtDT(f.submittedAt || f.created) + (f.late ? ' · ' + L('देर से', 'late') : '') + '</p>' +
     (f.status === 'void' ? '<div class="alert err">Void: ' + esc(f.voidReason) + '</div>' : '') +
-    (f.held ? '<p class="small">' + f.periods + L(' पीरियड × ', ' period(s) × ') + m + L(' मि. = ', ' min = ') + f.hours + L(' घं.', ' h') + '</p>' +
+    (f.held ? '<p class="small">' + f.periods + L(' पीरियड · कुल ', ' period(s) · total ') + Math.round(num(f.mins) || f.periods * m) + L(' मि. = ', ' min = ') + f.hours + L(' घं.', ' h') + '</p>' +
       (f.los || []).map(function (lid) { var sp = f.split[lid] || {}; return '<div class="lo-row small"><b>' + esc(loName(lid)) + '</b><div class="tiny muted">' + (sp.th ? L('थ्योरी ', 'theory ') + Math.round(sp.th * m) + L(' मि. ', ' min ') : '') + (sp.pr ? L('प्रैक्टिकल ', 'practical ') + Math.round(sp.pr * m) + L(' मि. ', ' min ') : '') + (sp.rev ? L('उपचारात्मक ', 'remedial ') + Math.round(sp.rev * m) + L(' मि. ', ' min ') : '') + '· ' + esc((f.loStatus || {})[lid] || '') + ' · ' + f.ticks.filter(function (t) { return t.indexOf(lid + '|') === 0; }).length + L(' टॉपिक', ' topics') + '</div></div>'; }).join('') +
       '<p class="small">' + L('उपस्थित: बालक ', 'Present: boys ') + f.presB + L(', बालिका ', ', girls ') + f.presG + ' (' + f.present + '/' + f.enrolled + ')</p>'
       : '<p class="small">' + L('नहीं हुई – ', 'Not held – ') + esc(f.reason === 'Other' ? f.reasonOther : LL((NOT_HELD.filter(function (r) { return r[0] === f.reason; })[0] || ['', f.reason + '|' + f.reason])[1])) + '</p>') +
