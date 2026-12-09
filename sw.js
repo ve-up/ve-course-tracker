@@ -1,5 +1,5 @@
 /* VE Course Tracker – service worker (works offline) */
-var VERSION = 'vct-v2.3.1';
+var VERSION = 'vct-v2.5.0';
 var SHELL = ['./', 'index.html', 'config.js', 'css/app.css', 'js/engine.js', 'js/stats.js', 'js/app.js', 'js/more.js', 'js/past.js', 'vctupdate.js', 'manifest.webmanifest', 'icons/icon-192.png', 'icons/icon-512.png',
   'data/jobroles.json', 'data/vtps.json', 'data/schools.json'];
 

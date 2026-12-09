@@ -18,7 +18,7 @@ function pastMaxDays(ym) {   // Admin working days of that month, else Mon–Sat
   for (var d = 1; d <= n; d++) if (new Date(y, m - 1, d).getDay() !== 0) c++;
   return c;
 }
-function pastProgress(sec) { var ms = pastMonths(), done = ms.filter(function (m) { return pastRec(sec, m); }).length; return { done: done, total: ms.length }; }
+function pastProgress(sec) { var ms = pastMonths(), done = 0, stale = 0; ms.forEach(function (m) { var r = pastRec(sec, m); if (r && r.status === 'stale') stale++; else if (r) done++; }); return { done: done, stale: stale, total: ms.length }; }
 function pastSecs() { return mySections().filter(function (s) { return S.cur[s.jr] && losOf(s).length; }); }
 
 /* Home card (only while the window is open) */
@@ -27,7 +27,7 @@ function pastHomeCard() {
   var secs = pastSecs(); if (!secs.length) return '';
   return '<div class="past-card"><div class="row between"><b>📜 ' + L('पिछला रिकॉर्ड (अप्रैल–दिसंबर)', 'Past record (April–December)') + '</b>' + qh('past') + '</div>' +
     '<p class="small" style="margin:4px 0 8px">' + L('हर कक्षा का महीने-वार रिकॉर्ड ' + fmtDate(RULES.past_close) + ' तक भरें। उसके बाद यह पेज बंद हो जाएगा।', 'Fill each class month by month by ' + fmtDate(RULES.past_close) + '. The page closes after that.') + '</p>' +
-    secs.map(function (s) { var p = pastProgress(s); return '<button class="btn ' + (p.done === p.total ? 'ghost' : '') + ' block" data-past="' + s.id + '" style="margin-top:6px">' + esc(L('कक्षा ', 'Class ') + s.cls + ' · ' + s.jrName) + ' – ' + p.done + '/' + p.total + L(' महीने', ' months') + (p.done === p.total ? ' ✓' : '') + '</button>'; }).join('') + '</div>';
+    secs.map(function (s) { var p = pastProgress(s), full = p.done === p.total; return '<button class="btn ' + (full ? 'ghost' : '') + ' block" data-past="' + s.id + '" style="margin-top:6px">' + esc(L('कक्षा ', 'Class ') + s.cls + ' · ' + s.jrName) + ' – ' + p.done + '/' + p.total + L(' महीने', ' months') + (full ? ' ✓' : '') + (p.stale ? ' · ⚠ ' + p.stale + L(' दोबारा भरें', ' to update') : '') + '</button>'; }).join('') + '</div>';
 }
 function bindPastHome() { $$('[data-past]').forEach(function (b) { b.onclick = function () { S._pastSec = b.dataset.past; S._pastMon = null; route('#past'); }; }); }
 
@@ -36,17 +36,33 @@ function pUnits(los) { var U = {}, keys = []; los.forEach(function (l) { var k =
 function pUnitState(u, lo) { var n = 0, d = 0; u.los.forEach(function (l) { var s = (lo[l.id] || {}).s || 'n'; if (s === 'd') d++; else if (s === 'n') n++; }); return d === u.los.length ? 'd' : n === u.los.length ? 'n' : 'p'; }
 function pRank(s) { return s === 'd' ? 2 : s === 'p' ? 1 : 0; }
 
+function pDown(o, n) {   // did the status of any LO / topic go down from o to n (same month re-submitted)?
+  var down = false;
+  Object.keys(o || {}).forEach(function (id) {
+    var a = o[id] || {}, b = (n || {})[id] || { s: 'n' };
+    if (pRank(b.s) < pRank(a.s)) { down = true; return; }
+    if (a.s === 'p' && b.s === 'p') {
+      if ((a.tt || []).some(function (k) { return (b.tt || []).indexOf(k) < 0; }) || (a.pa || []).some(function (k) { return (b.pa || []).indexOf(k) < 0; })) down = true;
+      if ((Number(b.tp) || 0) < (Number(a.tp) || 0) || (Number(b.pp) || 0) < (Number(a.pp) || 0)) down = true;
+    }
+  });
+  return down;
+}
 function viewPast() {
   if (!pastOpen()) { render(formHead(L('पिछला रिकॉर्ड', 'Past record')) + '<div class="alert">' + L('यह पेज ' + fmtDate(RULES.past_open || '') + ' से ' + fmtDate(RULES.past_close || '') + ' तक ही खुला था।', 'This page was open only from ' + fmtDate(RULES.past_open || '') + ' to ' + fmtDate(RULES.past_close || '') + '.') + '</div>'); return; }
   var secs = pastSecs(); if (!secs.length) return route('#home');
   var sec = secs.filter(function (s) { return s.id === S._pastSec; })[0] || secs[0], months = pastMonths(), los = losOf(sec), units = pUnits(los);
-  var firstOpen = months.filter(function (m) { return !pastRec(sec, m); })[0];
-  var ym = S._pastMon && months.indexOf(S._pastMon) >= 0 ? S._pastMon : (firstOpen || months[months.length - 1]);
+  var ok = function (m) { var r = pastRec(sec, m); return r && r.status !== 'stale'; };
+  var enabled = function (i) { return i === 0 || ok(months[i - 1]); };
+  var firstTodo = months.filter(function (m) { return !ok(m); })[0];
+  var ym = S._pastMon && months.indexOf(S._pastMon) >= 0 && enabled(months.indexOf(S._pastMon)) ? S._pastMon : (firstTodo || months[months.length - 1]);
   var idx = months.indexOf(ym), prevM = idx > 0 ? months[idx - 1] : null, prev = prevM ? pastRec(sec, prevM) : null, mine = pastRec(sec, ym);
-  if (idx > 0 && !prev) { S._pastMon = firstOpen; return viewPast(); }   // months go in order
   var base = JSON.parse(JSON.stringify((mine || prev || {}).lo || {})), floor = prev ? prev.lo || {} : {};
-  var f = { days: mine ? mine.days : '', reason: mine ? mine.reason : '', reasonOther: mine ? mine.reasonOther || '' : '', lo: base, open: {}, dirty: false };
-  units.forEach(function (u) { if (pUnitState(u, f.lo) === 'p') f.open[u.k] = true; });
+  var f = { days: mine ? mine.days : '', reason: mine ? mine.reason : '', reasonOther: mine ? mine.reasonOther || '' : '', lo: base, open: {}, dirty: false, showDone: false };
+  var hidLo = function (l) { return (floor[l.id] || {}).s === 'd'; };   // completed in an earlier month → hidden here
+  var visLos = function (u) { return u.los.filter(function (l) { return !hidLo(l); }); };
+  var vState = function (u) { var v = visLos(u), d = 0, n = 0; v.forEach(function (l) { var x = (f.lo[l.id] || {}).s || 'n'; if (x === 'd') d++; else if (x === 'n') n++; }); return d === v.length ? 'd' : n === v.length ? 'n' : 'p'; };
+  units.forEach(function (u) { if (visLos(u).length && vState(u) === 'p') f.open[u.k] = true; });
   var maxD = pastMaxDays(ym);
 
   function stOf(id) { return (f.lo[id] || {}).s || 'n'; }
@@ -60,81 +76,103 @@ function viewPast() {
   function calc() {   // hours per LO (cumulative) + this month's LO hours vs the days entered
     var byId = {}; los.forEach(function (l) { byId[l.id] = l; });
     Object.keys(f.lo).forEach(function (id) { var l = byId[id], x = f.lo[id]; if (!l) return; var h = vctPastHours(l, x); x.th = Math.round(h.th * 100) / 100; x.pr = Math.round(h.pr * 100) / 100; x.u = l.p + '-' + l.u; x.nt = (l.tt || []).length; x.np = (l.pa || []).length; });
-    var recs = pastOf(sec).filter(function (r) { return r.month < ym; }).concat([{ month: ym, lo: f.lo }]);
-    var ss = vctPastSessions(sec, los, recs), me = ss[ss.length - 1];
-    return vctPastCheck(me ? me.loH : 0, f.days, sec.mpp, RULES);
+    var recs = pastOf(sec).filter(function (r) { return r.month < ym && r.status !== 'stale'; }).concat([{ month: ym, lo: f.lo }]);
+    var ms = vctPastMonths(sec, los, recs), me = ms[ms.length - 1], ck = vctPastCheck(me ? me.loH : 0, f.days, sec.mpp, RULES);
+    ck.down = me && ms.length > 1 ? me.down : 0;   // LOs with fewer hours than last month (lower status / fewer topics / lower %)
+    return ck;
   }
-  function seg3(key, cur, min) {
+  /* 3 choices – all always selectable (v2.4.1: no order or lock between them) */
+  function seg3(key, cur) {
     var o = [['d', '✓ ' + L('पूरा', 'Done')], ['p', '◑ ' + L('आंशिक', 'Partial')], ['n', '○ ' + L('शुरू नहीं', 'Not started')]];
-    return '<div class="seg3" data-seg="' + key + '">' + o.map(function (x) { var dis = pRank(x[0]) < pRank(min); return '<button type="button" data-v="' + x[0] + '" class="' + (cur === x[0] ? 'on ' : '') + (dis ? 'dis' : '') + '"' + (dis ? ' disabled' : '') + '>' + x[1] + '</button>'; }).join('') + '</div>';
+    return '<div class="seg3" data-seg="' + key + '">' + o.map(function (x) { return '<button type="button" data-v="' + x[0] + '" class="' + (cur === x[0] ? 'on' : '') + '">' + x[1] + '</button>'; }).join('') + '</div>';
   }
   function pctRow(key, cur, min, label) {
-    return '<div class="small" style="margin:6px 0 2px">' + label + ' – ' + L('विषय सूची में नहीं, अनुमान से चुनें', 'no topics listed – pick an estimate') + '</div><div class="seg3 pct" data-pct="' + key + '">' + [25, 50, 75, 90].map(function (v) { var dis = v < (Number(min) || 0); return '<button type="button" data-v="' + v + '" class="' + (Number(cur) === v ? 'on ' : '') + (dis ? 'dis' : '') + '"' + (dis ? ' disabled' : '') + '>' + v + '%</button>'; }).join('') + '</div>';
+    return '<div class="small" style="margin:6px 0 2px">' + label + ' – ' + L('विषय सूची में नहीं, अनुमान से चुनें', 'no topics listed – pick an estimate') + '</div><div class="seg3 pct" data-pct="' + key + '">' + [25, 50, 75, 90].map(function (v) { return '<button type="button" data-v="' + v + '" class="' + (Number(cur) === v ? 'on' : '') + '">' + v + '%</button>'; }).join('') + '</div>';
   }
   function loBlock(l) {
     var s = stOf(l.id), x = f.lo[l.id] || {}, fl = floor[l.id] || {}, pl = kpPlan(l), h = '<div class="past-lo"><div class="small"><b>' + esc(l.p + '-' + l.u + '.' + l.n) + '</b> ' + esc(LANG === 'hi' && l.h ? l.h : l.s) + '<div class="tiny muted">' + L('थ्योरी ', 'Theory ') + r1(pl.th) + L(' घं. · प्रैक्टिकल ', ' h · practical ') + r1(pl.pr) + L(' घं.', ' h') + '</div></div>' + seg3('lo:' + l.id, s, minOf(l.id));
     if (s === 'p') {
-      var chip = function (kind, i, t) { var on = (x[kind] || []).indexOf(i) >= 0, lock = (fl[kind] || []).indexOf(i) >= 0; return '<button type="button" class="tchip' + (on ? ' on' : '') + (lock ? ' lock' : '') + '" data-pt="' + l.id + '|' + kind + '|' + i + '"' + (lock ? ' disabled' : '') + '>' + esc(t) + '</button>'; };
-      if (pl.th > 0.05) h += (l.tt || []).length ? '<div class="small" style="margin:8px 0 4px"><b>' + L('थ्योरी टॉपिक', 'Theory topics') + '</b> – ' + L('जो पढ़ाए, टैप करें', 'tap those taught') + '</div><div class="tchips">' + l.tt.map(function (t, i) { return chip('tt', i, t); }).join('') + '</div>' : pctRow(l.id + '|tp', x.tp, fl.tp, L('थ्योरी', 'Theory'));
-      if (pl.pr > 0.05) h += (l.pa || []).length ? '<div class="small" style="margin:8px 0 4px"><b>' + L('प्रैक्टिकल गतिविधियाँ', 'Practical activities') + '</b> – ' + L('जो कराईं, टैप करें', 'tap those done') + '</div><div class="tchips">' + l.pa.map(function (t, i) { return chip('pa', i, t); }).join('') + '</div>' : pctRow(l.id + '|pp', x.pp, fl.pp, L('प्रैक्टिकल', 'Practical'));
+      // topics ticked in an earlier month are done – not shown again
+      var doneT = (fl.tt || []).length, doneP = (fl.pa || []).length;
+      var chip = function (kind, i, t) { var on = (x[kind] || []).indexOf(i) >= 0; return '<button type="button" class="tchip' + (on ? ' on' : '') + '" data-pt="' + l.id + '|' + kind + '|' + i + '">' + esc(t) + '</button>'; };
+      var list = function (kind, items) { return items.map(function (t, i) { return (fl[kind] || []).indexOf(i) >= 0 ? '' : chip(kind, i, t); }).join(''); };
+      if (pl.th > 0.05) h += (l.tt || []).length ? '<div class="small" style="margin:8px 0 4px"><b>' + L('थ्योरी टॉपिक', 'Theory topics') + '</b> – ' + L('जो पढ़ाए, टैप करें', 'tap those taught') + (doneT ? ' <span class="tiny muted">(' + doneT + L(' पहले हो चुके', ' done earlier') + ')</span>' : '') + '</div><div class="tchips">' + list('tt', l.tt) + '</div>' : pctRow(l.id + '|tp', x.tp, fl.tp, L('थ्योरी', 'Theory'));
+      if (pl.pr > 0.05) h += (l.pa || []).length ? '<div class="small" style="margin:8px 0 4px"><b>' + L('प्रैक्टिकल गतिविधियाँ', 'Practical activities') + '</b> – ' + L('जो कराईं, टैप करें', 'tap those done') + (doneP ? ' <span class="tiny muted">(' + doneP + L(' पहले हो चुकीं', ' done earlier') + ')</span>' : '') + '</div><div class="tchips">' + list('pa', l.pa) + '</div>' : pctRow(l.id + '|pp', x.pp, fl.pp, L('प्रैक्टिकल', 'Practical'));
       var hh = vctPastHours(l, x); h += '<div class="tiny muted" style="margin-top:4px">= ' + L('थ्योरी ', 'theory ') + r1(hh.th) + ' + ' + L('प्रैक्टिकल ', 'practical ') + r1(hh.pr) + L(' घं. (अब तक)', ' h (so far)') + '</div>';
     }
     return h + '</div>';
   }
+  function doneSummary() {   // read-only line: what is already complete from earlier months
+    var hu = units.filter(function (u) { return !visLos(u).length; }), hl = los.filter(hidLo);
+    if (!hl.length) return '';
+    return '<div class="past-done"><button type="button" class="linkbtn" id="pDoneT">✓ ' + hu.length + L(' इकाइयाँ, ', ' units, ') + hl.length + L(' LO पिछले महीनों में पूरे', ' LOs completed in earlier months') + (f.showDone ? ' ▴' : ' ▾') + '</button>' +
+      (f.showDone ? '<div class="tiny" style="margin-top:6px">' + units.map(function (u) { var d = u.los.filter(hidLo); if (!d.length) return ''; return '<div style="margin-bottom:4px"><b>' + esc(u.p + '-' + u.u + ' ' + u.name) + '</b>' + (d.length === u.los.length ? ' – ' + L('पूरी इकाई', 'whole unit') : '') + '<br>' + d.map(function (l) { return '✓ ' + esc(l.p + '-' + l.u + '.' + l.n + ' ' + (LANG === 'hi' && l.h ? l.h : l.s)); }).join('<br>') + '</div>'; }).join('') +
+        '<div class="muted">' + L('बदलना हो तो उस महीने में जाएँ जिसमें "पूरा" चुना था।', 'To change one, open the month in which it was marked done.') + '</div></div>' : '') + '</div>';
+  }
   function draw() {
-    var y = window.scrollY, ck = calc(), allDone = months.every(function (m) { return pastRec(sec, m) || m === ym; });
+    var y = window.scrollY, ck = calc();
     var h = formHead(L('पिछला रिकॉर्ड', 'Past record')) +
       (secs.length > 1 ? '<div class="chips" style="margin-bottom:6px">' + secs.map(function (s) { return '<button type="button" class="chip' + (s.id === sec.id ? ' on' : '') + '" data-psec="' + s.id + '">' + esc(L('कक्षा ', 'Class ') + s.cls + ' · ' + s.jrName) + '</button>'; }).join('') + '</div>' : '<p class="small muted">' + esc(L('कक्षा ', 'Class ') + sec.cls + ' · ' + sec.jrName) + '</p>') +
-      '<div class="mon-strip">' + months.map(function (m, i) { var r = pastRec(sec, m), en = i === 0 || pastRec(sec, months[i - 1]); return '<button type="button" class="mon' + (m === ym ? ' on' : '') + (r ? ' done' : '') + (en ? '' : ' dis') + '" data-pm="' + m + '"' + (en ? '' : ' disabled') + '>' + esc(LL(PAST_MON[Number(m.slice(5, 7)) - 1]).slice(0, LANG === 'hi' ? 6 : 3)) + (r ? ' ✓' : '') + '</button>'; }).join('') + '</div>' +
+      '<div class="mon-strip">' + months.map(function (m, i) { var r = pastRec(sec, m), st = r && r.status === 'stale', en = enabled(i); return '<button type="button" class="mon' + (m === ym ? ' on' : '') + (r && !st ? ' done' : '') + (st ? ' stale' : '') + (en ? '' : ' dis') + '" data-pm="' + m + '"' + (en ? '' : ' disabled') + '>' + esc(LL(PAST_MON[Number(m.slice(5, 7)) - 1]).slice(0, LANG === 'hi' ? 6 : 3)) + (st ? ' ⚠' : r ? ' ✓' : '') + '</button>'; }).join('') + '</div>' +
+      (mine && mine.status === 'stale' ? '<div class="alert err">⚠ ' + L('पिछले महीने में बदलाव हुआ है – यह महीना देखकर दोबारा Submit करें। तब तक यह और आगे के महीने डैशबोर्ड पर नहीं गिने जाएँगे।', 'An earlier month was changed – check this month and submit it again. Until then this and later months are not counted on the dashboard.') + '</div>' : '') +
       '<div class="datenote">📅 ' + L('<b>' + monName(ym) + '</b> के आखिरी दिन तक की स्थिति भरें (कुल मिलाकर, सिर्फ़ इस महीने की नहीं)।', 'Fill the status <b>as on the last day of ' + monName(ym) + '</b> (overall, not only this month).') + '</div>' +
       '<div class="q"><span class="stepno">1</span>' + L('इस महीने कितने दिन VE की कक्षा ली?', 'On how many days were VE classes taken this month?') + ' ' + qh('pastdays') + '</div>' +
       '<div class="stp-row"><span class="lbl">' + L('दिन (= पीरियड), अधिकतम ', 'Days (= periods), max ') + maxD + '</span>' + stepper('pDays', f.days === '' ? 0 : f.days, 0, maxD, 1) + '</div>';
     if (Number(f.days) === 0 && f.days !== '') h += '<div class="q" style="margin-top:8px">' + L('कक्षा क्यों नहीं हुई?', 'Why were there no classes?') + '</div>' + chipRow('preason', NOT_HELD.map(function (r) { return [r[0], LL(r[1])]; }), f.reason) + '<input id="pOther" class="' + (f.reason === 'Other' ? '' : 'hidden') + '" placeholder="' + L('कारण लिखें', 'Write the reason') + '" value="' + esc(f.reasonOther) + '">';
-    h += '<div class="q" style="margin-top:12px"><span class="stepno">2</span>' + L('इकाई-वार स्थिति', 'Status by unit') + ' ' + qh('pastunits') + '</div><p class="tiny muted" style="margin:0 0 6px">' + L('पूरा = इकाई के सभी LO पूरे (पूरे घंटे)। आंशिक = LO-वार भरें।', 'Done = every LO of the unit complete (full hours). Partial = fill LO by LO.') + '</p>';
+    h += '<div class="q" style="margin-top:12px"><span class="stepno">2</span>' + L('इकाई-वार स्थिति', 'Status by unit') + ' ' + qh('pastunits') + '</div><p class="tiny muted" style="margin:0 0 6px">' + L('पूरा = इकाई के सभी LO पूरे (पूरे घंटे)। आंशिक = LO-वार भरें। कोई भी विकल्प कभी भी चुन सकते हैं।', 'Done = every LO of the unit complete (full hours). Partial = fill LO by LO. Any choice can be picked at any time.') + '</p>' + doneSummary();
     units.forEach(function (u) {
-      var us = pUnitState(u, f.lo), umin = u.los.every(function (l) { return minOf(l.id) === 'd'; }) ? 'd' : u.los.some(function (l) { return minOf(l.id) !== 'n'; }) ? 'p' : 'n';
-      var show = us === 'p' || f.open[u.k];
-      h += '<div class="past-unit"><div class="row between"><b class="small">' + esc(u.p + '-' + u.u + ' ' + u.name) + '</b><span class="tiny muted">' + u.los.length + ' LO</span></div>' + seg3('u:' + u.k, show && us !== 'd' ? 'p' : us, umin) +
-        (show && us !== 'd' ? '<div class="past-los">' + u.los.map(loBlock).join('') + '</div>' : '') + '</div>';
+      var v = visLos(u); if (!v.length) return;
+      var us = vState(u), umin = v.every(function (l) { return minOf(l.id) !== 'n'; }) ? 'p' : 'n', show = us === 'p' || f.open[u.k];
+      h += '<div class="past-unit"><div class="row between"><b class="small">' + esc(u.p + '-' + u.u + ' ' + u.name) + '</b><span class="tiny muted">' + v.length + (v.length < u.los.length ? '/' + u.los.length : '') + ' LO</span></div>' + seg3('u:' + u.k, show && us !== 'd' ? 'p' : us, umin) +
+        (show && us !== 'd' ? '<div class="past-los">' + v.map(loBlock).join('') + '</div>' : '') + '</div>';
     });
-    h += '<div class="past-sum' + (ck.warn ? ' warn' : '') + '">' + L('इस महीने जुड़े LO घंटे: ', 'LO hours added this month: ') + '<b>' + ck.loH + '</b> · ' + L('दिनों से संभव: ', 'possible from days: ') + '<b>' + ck.cap + '</b>' +
+    h += '<div class="past-sum' + (ck.warn || ck.down ? ' warn' : '') + '">' + L('इस महीने जुड़े LO घंटे: ', 'LO hours added this month: ') + '<b>' + ck.loH + '</b> · ' + L('दिनों से संभव: ', 'possible from days: ') + '<b>' + ck.cap + '</b>' +
+      (ck.down ? '<div>⚠ ' + L(ck.down + ' LO पिछले महीने से कम – घंटे घटेंगे।', ck.down + ' LO(s) lower than last month – hours will reduce.') + '</div>' : '') +
       (ck.warn ? '<div>⚠ ' + L('LO घंटे दिनों से बहुत ज़्यादा हैं – स्थिति या दिन दोबारा देखें। फिर भी Submit कर सकते हैं (यह डेटा गुणवत्ता में दर्ज होगा)।', 'LO hours are far above what the days allow – please check the status or days. You can still submit (it is logged under data quality).') + '</div>' : '') + '</div>' +
-      '<div class="submit-bar two"><button class="btn ghost" id="pCancel">' + L('रद्द करें', 'Cancel') + '</button><button class="btn" id="pSave">Submit' + (idx < months.length - 1 ? ' → ' + esc(LL(PAST_MON[Number(months[idx + 1].slice(5, 7)) - 1])) : '') + '</button></div>';
+      '<div class="submit-bar two"><button class="btn ghost" id="pCancel">' + L('रद्द करें', 'Cancel') + '</button><button class="btn" id="pSave">Submit</button></div>';
     var main = render(h); window.scrollTo(0, y);
     bindFormHead(function () { return f.dirty; }, '#home');
     $('#pCancel').onclick = function () { leaveForm(function () { return f.dirty; }, '#home'); };
-    $$('[data-psec]').forEach(function (b) { b.onclick = function () { var go = function () { S._pastSec = b.dataset.psec; S._pastMon = null; viewPast(); }; if (f.dirty) confirmBox(L('कक्षा बदलें?', 'Change class?'), '<p>' + L('इस महीने का भरा हुआ हट जाएगा।', 'What you filled for this month will be lost.') + '</p>', L('हाँ', 'Yes'), 'red').then(function (ok) { if (ok) go(); }); else go(); }; });
-    $$('[data-pm]').forEach(function (b) { b.onclick = function () { var go = function () { S._pastMon = b.dataset.pm; viewPast(); }; if (f.dirty) confirmBox(L('महीना बदलें?', 'Change month?'), '<p>' + L('इस महीने का भरा हुआ हट जाएगा।', 'What you filled for this month will be lost.') + '</p>', L('हाँ', 'Yes'), 'red').then(function (ok) { if (ok) go(); }); else go(); }; });
+    var dt = $('#pDoneT'); if (dt) dt.onclick = function () { f.showDone = !f.showDone; draw(); };
+    var swap = function (fn, title) { if (f.dirty) confirmBox(title, '<p>' + L('इस महीने का भरा हुआ हट जाएगा।', 'What you filled for this month will be lost.') + '</p>', L('हाँ', 'Yes'), 'red').then(function (ok2) { if (ok2) fn(); }); else fn(); };
+    $$('[data-psec]').forEach(function (b) { b.onclick = function () { swap(function () { S._pastSec = b.dataset.psec; S._pastMon = null; viewPast(); }, L('कक्षा बदलें?', 'Change class?')); }; });
+    $$('[data-pm]').forEach(function (b) { b.onclick = function () { swap(function () { S._pastMon = b.dataset.pm; viewPast(); }, L('महीना बदलें?', 'Change month?')); }; });
     bindSteppers(main, function (id, v) { if (id === 'pDays') { f.days = v; f.dirty = true; draw(); } });
     if ($('[data-chips="preason"]')) bindChipRow(main, 'preason', function (v) { f.reason = v; f.dirty = true; $('#pOther').classList.toggle('hidden', v !== 'Other'); });
     var po = $('#pOther'); if (po) po.oninput = function () { f.reasonOther = po.value; f.dirty = true; };
     $$('[data-seg] button').forEach(function (b) { b.onclick = function () {
       if (b.disabled) return; var key = b.parentNode.dataset.seg, v = b.dataset.v; f.dirty = true;
-      if (key.indexOf('u:') === 0) { var u = units.filter(function (x) { return 'u:' + x.k === key; })[0];
-        if (v === 'p') { f.open[u.k] = true; u.los.forEach(function (l) { if (!f.lo[l.id]) setLo(l, minOf(l.id)); }); }
-        else { delete f.open[u.k]; u.los.forEach(function (l) { setLo(l, pRank(v) >= pRank(minOf(l.id)) ? v : minOf(l.id)); }); }
+      if (key.indexOf('u:') === 0) { var u = units.filter(function (x) { return 'u:' + x.k === key; })[0], vl = visLos(u);
+        if (v === 'p') { f.open[u.k] = true; vl.forEach(function (l) { if (!f.lo[l.id]) setLo(l, minOf(l.id)); }); }
+        else { delete f.open[u.k]; vl.forEach(function (l) { setLo(l, v); }); }
       } else { var l = los.filter(function (x) { return 'lo:' + x.id === key; })[0]; setLo(l, v); }
       draw(); }; });
     $$('[data-pct] button').forEach(function (b) { b.onclick = function () { if (b.disabled) return; var p = b.parentNode.dataset.pct.split('|'); f.lo[p[0]][p[1]] = Number(b.dataset.v); f.dirty = true; draw(); }; });
-    $$('[data-pt]').forEach(function (b) { b.onclick = function () { if (b.disabled) return; var p = b.dataset.pt.split('|'), arr = f.lo[p[0]][p[1]] = f.lo[p[0]][p[1]] || [], i = arr.indexOf(Number(p[2])); if (i >= 0) arr.splice(i, 1); else arr.push(Number(p[2])); f.dirty = true; draw(); }; });
+    $$('[data-pt]').forEach(function (b) { b.onclick = function () { var p = b.dataset.pt.split('|'), arr = f.lo[p[0]][p[1]] = f.lo[p[0]][p[1]] || [], i = arr.indexOf(Number(p[2])); if (i >= 0) arr.splice(i, 1); else arr.push(Number(p[2])); f.dirty = true; draw(); }; });
     $('#pSave').onclick = function () {
       if (f.days === '') { f.days = 0; }
       if (Number(f.days) === 0 && !f.reason) return toast(L('दिन 0 हैं – कारण चुनें', 'Days are 0 – pick a reason'), 4000);
       if (f.reason === 'Other' && Number(f.days) === 0 && String(f.reasonOther).trim().length < 3) return toast(L('कारण लिखें', 'Write the reason'), 4000);
       var c = calc(), lo = {};
-      Object.keys(f.lo).forEach(function (id) { if (f.lo[id].s && (f.lo[id].s !== 'n' || floor[id])) lo[id] = f.lo[id]; });
+      Object.keys(f.lo).forEach(function (id) { if (f.lo[id].s && (f.lo[id].s !== 'n' || floor[id] || (mine && (mine.lo || {})[id]))) lo[id] = f.lo[id]; });
       var rec = { id: 'PST-' + sec.id + '-' + ym, type: 'past', vt: S.user.uid, secId: sec.id, jr: sec.jr, jrName: sec.jrName, sector: sec.sector, cls: sec.cls, month: ym, days: Number(f.days) || 0,
         reason: Number(f.days) ? '' : f.reason, reasonOther: Number(f.days) ? '' : f.reasonOther, mpp: sec.mpp || 45, lo: lo, cap: c.cap, loH: c.loH, ratio: c.ratio, warn: c.warn,
         created: new Date().toISOString(), status: 'submitted', sync: 'pending', appVer: VCT_CONFIG.APP_VERSION };
+      // a lower status than this month's saved one changes the later months: they are held until the VT updates them
+      var later = mine && mine.status !== 'stale' && pDown(mine.lo, lo) ? pastOf(sec).filter(function (r) { return r.month > ym && r.status !== 'stale'; }) : [];
       var send = function () {
-        saveForm(rec).then(function () { return enqueue({ kind: 'record', ref: { store: 'forms', id: rec.id } }); }).then(function () {
-          toast(L('जमा ✓ ', 'Submitted ✓ ') + monName(ym), 2500); syncNow();
-          f.dirty = false; S._pastMon = idx < months.length - 1 ? months[idx + 1] : null;
-          if (idx < months.length - 1) viewPast(); else { toast(L('इस कक्षा का पिछला रिकॉर्ड पूरा ✓', 'Past record of this class complete ✓'), 3500); route('#home'); }
+        var ch = [saveForm(rec).then(function () { return enqueue({ kind: 'record', ref: { store: 'forms', id: rec.id } }); })];
+        later.forEach(function (r) { r.status = 'stale'; r.sync = 'pending'; ch.push(saveForm(r).then(function () { return enqueue({ kind: 'record', ref: { store: 'forms', id: r.id } }); })); });
+        Promise.all(ch).then(function () {
+          f.dirty = false; syncNow();
+          toast(L('जमा ✓ ', 'Submitted ✓ ') + monName(ym) + (later.length ? ' · ⚠ ' + later.length + L(' आगे के महीने दोबारा भरें', ' later months to update') : ''), 4000);
+          route('#home');
         });
       };
-      if (c.warn) confirmBox('⚠ ' + L('घंटे ज़्यादा लग रहे हैं', 'Hours look too high'), '<p>' + L('इस महीने LO घंटे ' + c.loH + ', पर ' + f.days + ' दिनों से लगभग ' + c.cap + ' घंटे ही संभव हैं। फिर भी Submit करें?', 'LO hours this month are ' + c.loH + ', but ' + f.days + ' days allow about ' + c.cap + ' h. Submit anyway?') + '</p>', L('हाँ, Submit', 'Yes, submit'), '').then(function (ok) { if (ok) send(); });
-      else send();
+      var warnHours = function (next) { if (c.warn) confirmBox('⚠ ' + L('घंटे ज़्यादा लग रहे हैं', 'Hours look too high'), '<p>' + L('इस महीने LO घंटे ' + c.loH + ', पर ' + f.days + ' दिनों से लगभग ' + c.cap + ' घंटे ही संभव हैं। फिर भी Submit करें?', 'LO hours this month are ' + c.loH + ', but ' + f.days + ' days allow about ' + c.cap + ' h. Submit anyway?') + '</p>', L('हाँ, Submit', 'Yes, submit'), '').then(function (ok2) { if (ok2) next(); }); else next(); };
+      var warnLater = function (next) { if (later.length) confirmBox('⚠ ' + L('आगे के महीनों पर असर', 'Later months affected'), '<p>' + L('आपने ' + monName(ym) + ' में किसी इकाई / LO / टॉपिक की स्थिति कम की है। इसका असर आगे के महीनों (' + later.map(function (r) { return monName(r.month); }).join(', ') + ') पर पड़ता है।', 'You lowered the status of a unit / LO / topic in ' + monName(ym) + '. This affects the later months (' + later.map(function (r) { return monName(r.month); }).join(', ') + ').') + '</p><p><b>' + L('Submit के बाद ये महीने दोबारा देखकर Submit करने होंगे। तब तक ये डैशबोर्ड पर नहीं गिने जाएँगे।', 'After submitting you must check and submit these months again. Until then they are not counted on the dashboard.') + '</b></p>', L('समझ गया, Submit', 'Understood, submit'), 'red').then(function (ok2) { if (ok2) next(); }); else next(); };
+      var warnDown = function (next) { if (c.down) confirmBox('⚠ ' + L('पिछले महीने से कम', 'Lower than last month'), '<p>' + L(c.down + ' LO की स्थिति पिछले महीने से कम है – उनके घंटे घटेंगे और कोर्स की प्रगति कम दिखेगी। फिर भी Submit करें?', c.down + ' LO(s) are lower than last month – their hours will reduce and course progress will go down. Submit anyway?') + '</p>', L('हाँ, Submit', 'Yes, submit'), '').then(function (ok2) { if (ok2) next(); }); else next(); };
+      warnLater(function () { warnDown(function () { warnHours(send); }); });
     };
   }
   draw();

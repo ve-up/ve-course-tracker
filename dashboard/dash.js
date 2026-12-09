@@ -134,7 +134,7 @@ function bindFilters() {
 }
 
 /* ---------------- shell ---------------- */
-var PAGES = [['summary', '▦', 'सारांश|Summary'], ['classes', '📚', 'कक्षा व LO स्थिति|Class & LO status'], ['vtpw', '🏢', 'VTP-वार ट्रैकिंग|VTP-wise tracking'], ['jrw', '🛠', 'जॉब रोल-वार ट्रैकिंग|Job role-wise tracking'], ['secw', '🧩', 'सेक्टर-वार ट्रैकिंग|Sector-wise tracking'], ['ranking', '⇅', 'रैंकिंग व शेष सूचियाँ|Ranking & pending'], ['vt', '✔', 'VT अनुपालन|VT compliance'],
+var PAGES = [['summary', '▦', 'सारांश|Summary'], ['classes', '📚', 'कक्षा व LO स्थिति|Class & LO status'], ['vtpw', '🏢', 'VTP-वार ट्रैकिंग|VTP-wise tracking'], ['jrw', '🛠', 'जॉब रोल-वार ट्रैकिंग|Job role-wise tracking'], ['secw', '🧩', 'सेक्टर-वार ट्रैकिंग|Sector-wise tracking'], ['vt', '✔', 'VT अनुपालन|VT compliance'],
   ['attendance', '👥', 'उपस्थिति व उपचारात्मक|Attendance & remedial'], ['trend', '📈', 'साप्ताहिक रुझान|Weekly trend'], ['quality', '⚑', 'डेटा गुणवत्ता|Data quality'], ['profile', '🏫', 'स्कूल / VT प्रोफ़ाइल|School / VT profile'], ['comments', '💬', 'टिप्पणियाँ|Comments']];
 var ROLE = { SuperAdmin: 'Super Admin', StateViewer: 'राज्य स्तर|State', DistrictViewer: 'ज़िला दर्शक|District viewer', VTPViewer: 'VTP दर्शक|VTP viewer' };
 function shell() {

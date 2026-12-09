@@ -47,25 +47,34 @@ function vctPastHours(lo, st) {   // cumulative theory / practical hours of one 
   var ft = nt ? Math.min(1, (st.tt || []).length / nt) : (Number(st.tp) || 0) / 100, fp = np ? Math.min(1, (st.pa || []).length / np) : (Number(st.pp) || 0) / 100;
   return { th: pl.th * ft, pr: pl.pr * fp };
 }
-function vctPastSessions(sec, los, past) {
+/* v2.5: the latest submitted month is the current position – a lower status in any month lowers the hours.
+ * Returns the valid months in order with cumulative hours per LO (h), the month's added LO hours (loH = sum of increases)
+ * and how many LOs went down compared with the month before (down). Held ("stale") months are left out. */
+function vctPastMonths(sec, los, past) {
   var byId = {}, prev = {}, out = []; los.forEach(function (l) { byId[l.id] = l; });
-  (past || []).filter(function (p) { return p && p.month && p.status !== 'void'; }).sort(function (a, b) { return a.month < b.month ? -1 : 1; }).forEach(function (p) {
-    var y = Number(p.month.slice(0, 4)), m = Number(p.month.slice(5, 7)), date = p.month + '-' + vctPad_(new Date(y, m, 0).getDate());
-    var f = { id: 'past-' + p.month, past: true, held: true, date: date, mpp: 60, los: [], split: {}, ticks: [], loStatus: {}, days: Number(p.days) || 0 }, lo = p.lo || {};
-    Object.keys(lo).forEach(function (id) {
-      var L = byId[id], st = lo[id]; if (!L) return;
-      var h = vctPastHours(L, st), was = prev[id] || { th: 0, pr: 0 }, dt = Math.max(0, h.th - was.th), dp = Math.max(0, h.pr - was.pr);
-      prev[id] = { th: Math.max(h.th, was.th), pr: Math.max(h.pr, was.pr) };
-      var nt = (L.tt || []).length, np = (L.pa || []).length, i;
-      if (st.s === 'd') { for (i = 0; i < nt; i++) f.ticks.push(id + '|t|' + i); for (i = 0; i < np; i++) f.ticks.push(id + '|p|' + i); }
-      else if (st.s === 'p') { (st.tt || []).forEach(function (k) { f.ticks.push(id + '|t|' + k); }); (st.pa || []).forEach(function (k) { f.ticks.push(id + '|p|' + k); }); }
-      if (dt + dp > 1e-9) { f.los.push(id); f.split[id] = { th: dt, pr: dp }; }
-      if (st.s === 'p') f.loStatus[id] = 'Continuing';
-    });
-    f.loH = Object.keys(f.split).reduce(function (t, k) { return t + f.split[k].th + f.split[k].pr; }, 0);
-    out.push(f);
+  (past || []).filter(function (p) { return p && p.month && p.status !== 'void' && p.status !== 'stale'; }).sort(function (a, b) { return a.month < b.month ? -1 : 1; }).forEach(function (p) {
+    var y = Number(p.month.slice(0, 4)), m = Number(p.month.slice(5, 7)), lo = p.lo || {}, h = {}, add = 0, down = 0;
+    Object.keys(lo).forEach(function (id) { if (!byId[id]) return; var x = vctPastHours(byId[id], lo[id]); if (x.th + x.pr > 0) h[id] = x; });
+    Object.keys(byId).forEach(function (id) { var a = prev[id] || { th: 0, pr: 0 }, b = h[id] || { th: 0, pr: 0 }, d = (b.th + b.pr) - (a.th + a.pr); if (d > 1e-9) add += d; else if (d < -1e-9) down++; });
+    out.push({ month: p.month, date: p.month + '-' + vctPad_(new Date(y, m, 0).getDate()), days: Number(p.days) || 0, lo: lo, h: h, loH: add, down: down });
+    prev = h;
   });
   return out;
+}
+/* the past record as ONE synthetic session (dated the last valid month) carrying the latest cumulative hours and ticks */
+function vctPastSessions(sec, los, past) {
+  var ms = vctPastMonths(sec, los, past); if (!ms.length) return [];
+  var last = ms[ms.length - 1], byId = {}, f = { id: 'past', past: true, held: true, date: last.date, mpp: 60, los: [], split: {}, ticks: [], loStatus: {}, months: ms, days: 0, loH: 0 };
+  los.forEach(function (l) { byId[l.id] = l; });
+  ms.forEach(function (m) { f.days += m.days; });
+  Object.keys(last.lo).forEach(function (id) {
+    var L = byId[id], st = last.lo[id], h = last.h[id], i; if (!L || !st) return;
+    var nt = (L.tt || []).length, np = (L.pa || []).length;
+    if (st.s === 'd') { for (i = 0; i < nt; i++) f.ticks.push(id + '|t|' + i); for (i = 0; i < np; i++) f.ticks.push(id + '|p|' + i); }
+    else if (st.s === 'p') { (st.tt || []).forEach(function (k) { f.ticks.push(id + '|t|' + k); }); (st.pa || []).forEach(function (k) { f.ticks.push(id + '|p|' + k); }); f.loStatus[id] = 'Continuing'; }
+    if (h) { f.los.push(id); f.split[id] = { th: h.th, pr: h.pr }; f.loH += h.th + h.pr; }
+  });
+  return [f];
 }
 /* month check of the past record: LO hours of the month vs hours the entered days allow (days × minutes per period) */
 function vctPastCheck(loH, days, mpp, R) {
@@ -86,14 +95,20 @@ function vctSectionStats(sec, los, sessions, R, today, past) {
   // pace (same rule as Kaushal Pragati): useful hours ÷ (planned hours × share of term gone)
   // v2.3 past record share: coverage from April–December alone, days and hours delivered
   var pc = pastS.length ? kpSectionCore(kpLoEngine(los, pastS, R, null)) : null, pDays = 0, pLoH = 0;
+  var pMs = pastS.length ? pastS[0].months : [];
   pastS.forEach(function (f) { pDays += f.days; pLoH += f.loH; });
-  o.past = { months: pastS.length, last: pastS.length ? pastS[pastS.length - 1].date.slice(0, 7) : '', days: pDays, delivered: vctR1_(pDays * (Number(sec.mpp) || 45) / 60), loH: vctR1_(pLoH),
+  o.past = { months: pMs.length, last: pMs.length ? pMs[pMs.length - 1].month : '', days: pDays, delivered: vctR1_(pDays * (Number(sec.mpp) || 45) / 60), loH: vctR1_(pLoH),
     C: pc ? vctR1_(pc.C) : 0, cov: pc ? vctPct_(pc.C, core.P) : 0, thU: pc ? vctR1_(pc.thU) : 0, prU: pc ? vctR1_(pc.prU) : 0 };
   // hours-based coverage at the end of each month (useful hours capped per LO ÷ planned), April → today
   var cum = {}, cap = {}, mon = [], curM = '', usefulNow = 0;
   eng.order.forEach(function (id) { cap[id] = eng.map[id].plan.ph; cum[id] = 0; });
+  pMs.forEach(function (pm) {   // past record: coverage straight from each month's cumulative hours (can go down)
+    usefulNow = 0; eng.order.forEach(function (id) { var x = pm.h[id]; cum[id] = x ? x.th + x.pr : 0; usefulNow += Math.min(cum[id], cap[id]); });
+    mon.push({ m: pm.month, cov: vctPct_(usefulNow, core.P) }); curM = pm.month;
+  });
+  if (pMs.length) curM = '';
   list.forEach(function (f) {
-    if (!f.held) return; var mm = f.date.slice(0, 7);
+    if (!f.held || f.past) return; var mm = f.date.slice(0, 7);
     if (curM && mm !== curM) mon.push({ m: curM, cov: vctPct_(usefulNow, core.P) }); curM = mm;
     var sp = kpSessionSplit(f); Object.keys(sp).forEach(function (id) { if (cum[id] === undefined) return; var add = sp[id].th + sp[id].pr, before = Math.min(cum[id], cap[id]); cum[id] += add; usefulNow += Math.min(cum[id], cap[id]) - before; });
   });
