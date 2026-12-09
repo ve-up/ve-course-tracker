@@ -132,3 +132,6 @@ details.u[open]>summary .caret{transform:rotate(90deg)} .caret{display:inline-bl
 /* v2.2 grouped class table */
 table.tree tr.lv0 td{background:#eef1f6;font-weight:600}table.tree tr.lv1 td{background:#f6f7fa}table.tree tr.lv2 td{background:#fbfbfc}
 table.tree .caret2{display:inline-block;width:12px;color:var(--primary)}table.tree tr.lv4 td:first-child b{font-weight:600}
+/* v2.3 past record + term-end */
+.bar.two{display:flex}.bar.two i{position:static;display:block;height:100%;background:var(--teal)}.bar.two i.pp{background:var(--primary)}
+@media(max-width:900px){.grid.g2{grid-template-columns:1fr}}

@@ -141,6 +141,7 @@ function sessionsOf(sec, exceptId) {
   return S.forms.filter(function (f) { return f.type === 'session' && f.status === 'submitted' && f.secId === sec.id && f.id !== exceptId; })
     .sort(function (a, b) { return a.date < b.date ? -1 : a.date > b.date ? 1 : String(a.created || '') < String(b.created || '') ? -1 : 1; });
 }
+function pastOf(sec) { return S.forms.filter(function (f) { return f.type === 'past' && f.secId === sec.id && f.status !== 'void'; }); }   // v2.3 past record (Apr–Dec)
 function entryFor(sec, date) { return S.forms.filter(function (f) { return f.type === 'session' && f.status === 'submitted' && f.secId === sec.id && f.date === date; })[0]; }
 function checkinToday() { var t = today(); return S.checkins.filter(function (c) { return c.date === t; })[0]; }
 function isSetupDone() { return !!(S.profile && S.profile.udise && mySections().length); }
@@ -149,8 +150,8 @@ function isSetupDone() { return !!(S.profile && S.profile.udise && mySections().
 var ST_NAME = { v: 'verified', c: 'claimed', g: 'going', s: 'started', n: 'not' };
 function losOf(sec) { var c = S.cur[sec.jr]; return c ? c.los.filter(function (l) { return l.c === Number(sec.cls) && l.active !== false; }) : []; }
 function loTable(sec, exceptId, extra) {
-  var list = sessionsOf(sec, exceptId); if (extra) list = list.concat([extra]);
-  var eng = kpLoEngine(losOf(sec), list, RULES, null);
+  var los = losOf(sec), list = vctPastSessions(sec, los, pastOf(sec)).concat(sessionsOf(sec, exceptId)); if (extra) list = list.concat([extra]);
+  var eng = kpLoEngine(los, list, RULES, null);
   eng.order.forEach(function (id) { var x = eng.map[id]; x.state = ST_NAME[x.st]; x.whyCodes = x.why; x.why = whyLabels(x.why); });
   return eng;
 }
@@ -424,7 +425,7 @@ function finishLogin(u, offline) {
 function restoreFromServer() {
   return api('pull', {}, 60000).then(function (res) {
     if (!res || !res.ok || !res.data) return;
-    var d = res.data, forms = (d.sessions || []).map(function (f) { f.sync = 'synced'; return f; }), chk = (d.checkins || []).map(function (c) { c.sync = 'synced'; return c; });
+    var d = res.data, forms = (d.sessions || []).concat(d.past || []).map(function (f) { f.sync = 'synced'; return f; }), chk = (d.checkins || []).map(function (c) { c.sync = 'synced'; return c; });
     return Promise.all([d.profile ? kvSet('profile', d.profile) : null, DB.putMany('sections', d.sections || []), DB.putMany('forms', forms), DB.putMany('checkins', chk)]).then(loadState);
   }).catch(function () {});
 }
@@ -576,7 +577,7 @@ function viewHome() {
   var ci = checkinToday(), t = today(), dates = [];
   for (var i = 1; i <= RULES.backdate_days; i++) dates.push(addDays(t, -i));
   var h = '<p class="small muted" style="margin:2px 0 8px">' + wday(t) + ', ' + fmtDate(t) + ' · ' + esc(S.profile.school) + ' ' + qh('checkin') + '</p>' +
-    (RULES.vt_notice ? '<div class="alert">📢 ' + esc(RULES.vt_notice) + '</div>' : '') + homeCommentsHtml() +
+    (RULES.vt_notice ? '<div class="alert">📢 ' + esc(RULES.vt_notice) + '</div>' : '') + homeCommentsHtml() + pastHomeCard() +
     (ci ? '<button class="big done" id="hCi"><span class="ic">✅</span><span>' + L('आज का Check-in हो गया', 'Checked in today') + '<small>' + esc(ci.time) + (ci.sync === 'synced' ? ' · synced' : ' · ' + L('sync बाकी', 'sync pending')) + '</small></span></button>'
       : '<button class="big" id="hCi"><span class="ic">📍</span><span>' + L('आज का Check-in करें', 'Check in for today') + '<small>' + L('सेल्फ़ी + लोकेशन', 'Selfie + location') + '</small></span></button>') +
     '<h2 style="margin-top:18px">' + L('मेरी कक्षाएँ – आज का सत्र', 'My classes – today\'s session') + ' ' + qh('home') + '</h2>';
@@ -590,7 +591,7 @@ function viewHome() {
   });
   h += '<button class="btn ghost block" id="hDaily" style="margin-top:4px">📋 ' + L('दैनिक सारांश – WhatsApp / PDF', 'Daily summary – WhatsApp / PDF') + '</button>';
   render(h);
-  $('#hDaily').onclick = dailySummaryModal;
+  $('#hDaily').onclick = dailySummaryModal; bindPastHome();
   $$('[data-cm]').forEach(function (r) { r.onclick = function () { commentModal(r.dataset.cm); }; });
   $('#hCi').onclick = function () { route('#checkin'); };
   $$('[data-new]').forEach(function (b) { b.onclick = function (ev) { ev.preventDefault(); var p = b.dataset.new.split('|'); S._newSes = { secId: p[0], date: p[1] }; route('#session'); }; });
@@ -916,10 +917,10 @@ function route(h) { if (location.hash === h) handleRoute(); else location.hash =
 function handleRoute() {
   if (!LOGGED_IN) return;
   var t = curTab();
-  $('#bottomnav').classList.toggle('hidden', !isSetupDone() || t === 'session' || t === 'checkin' || t === 'tickets');
+  $('#bottomnav').classList.toggle('hidden', !isSetupDone() || t === 'session' || t === 'checkin' || t === 'tickets' || t === 'past');
   $$('#bottomnav a').forEach(function (a) { a.classList.toggle('active', a.dataset.tab === t); });
   closeModal();
-  ({ home: viewHome, setup: viewSetup, checkin: viewCheckin, session: viewSession, entries: viewEntries, progress: viewProgress, settings: viewSettings, tickets: viewTickets }[t] || viewHome)();
+  ({ home: viewHome, setup: viewSetup, checkin: viewCheckin, session: viewSession, entries: viewEntries, progress: viewProgress, settings: viewSettings, tickets: viewTickets, past: viewPast }[t] || viewHome)();
 }
 function start() {
   document.documentElement.setAttribute('data-theme', localStorage.getItem('vct_theme') || 'light');

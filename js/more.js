@@ -4,7 +4,7 @@
 /* ================= common ================= */
 function mmdd(v) { var p = String(v || '').split('-'); return p.length === 2 ? p[1] + '-' + p[0] : v; }
 function termDefaultText() { return mmdd(RULES.term_start_default) + ' → ' + mmdd(RULES.term_end_default); }
-function secStats(sec) { if (!S.cur[sec.jr]) return null; return vctSectionStats(sec, losOf(sec), sessionsOf(sec), RULES, today()); }
+function secStats(sec) { if (!S.cur[sec.jr]) return null; return vctSectionStats(sec, losOf(sec), sessionsOf(sec), RULES, today(), pastOf(sec)); }
 function stPill(st, pace) {
   var t = { ok: '🟢 ' + L('समय पर', 'On track'), slow: '🟡 ' + L('थोड़ा पीछे', 'Slightly behind'), behind: '🔴 ' + L('बहुत पीछे', 'Far behind'), na: '⚪ ' + L('सत्र शुरू नहीं', 'Term not started') }[st || 'na'];
   return '<span class="pill-st ps-' + (st || 'na') + '">' + t + (pace !== null && pace !== undefined ? ' · ' + pace + '%' : '') + '</span>';
@@ -36,6 +36,8 @@ function progressCard(s, x) {
     '<div style="margin-top:6px">' + stPill(x.status, x.pace) + qh('pace') + ' ' + qh('coverage') + (x.term.own ? ' <span class="tiny muted">' + L('कक्षा की अपनी सत्र तिथियाँ', 'own term dates') + '</span>' : '') + '</div>' +
     '<div class="pp-kpis">' +
     '<div class="pp-kpi"><b>' + (x.eta ? fmtDate(x.eta) : '—') + '</b><span>' + L('इसी रफ़्तार से पूरा होगा', 'Projected finish') + ' ' + qh('eta') + (x.eta ? '' : ' · ' + L('5 सत्र के बाद अनुमान', 'shown after 5 sessions')) + (x.eta ? (x.etaLate ? ' · <b style="color:var(--red);display:inline;font-size:.72rem">' + L('सत्र-अंत ', 'term end ') + fmtDate(x.term.end) + L(' के बाद', ' – late') + '</b>' : ' · ' + L('सत्र-अंत से पहले ✓', 'before term end ✓')) : '') + '</span></div>' +
+    (x.finish ? '<div class="pp-kpi"><b' + (x.finish.ok ? '' : ' style="color:var(--red)"') + '>' + (x.finish.ok ? '✅ ' + L('हाँ', 'Yes') : '🔴 ' + L('नहीं', 'No') + ' (−' + x.finish.short + L(' घं.', ' h') + ')') + '</b><span>' + L('सत्र-अंत ', 'Finish by ') + fmtDate(x.finish.end) + L(' तक पूरा होगा?', '?') + ' ' + qh('finish') + ' · ' + L('बाकी ', 'left ') + x.finish.need + L(' घं., संभव ', ' h, possible ') + x.finish.can + L(' घं.', ' h') + '</span></div>' : '') +
+    (x.past && x.past.months ? '<div class="pp-kpi"><b>' + x.past.cov + '%</b><span>' + L('पिछला रिकॉर्ड (अप्रैल–दिसंबर) से', 'From past record (April–December)') + ' · ' + x.past.days + L(' दिन', ' days') + '</span></div>' : '') +
     '<div class="pp-kpi"><b>' + x.weekDone + ' / ' + x.weekPlan + L(' घं.', ' h') + '</b><span>' + L('इस सप्ताह पढ़ाया / तय', 'This week taught / planned') + ' ' + qh('week') + (x.weekDone < x.weekPlan * 0.6 && new Date().getDay() >= 5 ? ' ⚠' : '') + '</span></div>' +
     '<div class="pp-kpi"><b>' + x.thU + '/' + x.thP + ' · ' + x.prU + '/' + x.prP + '</b><span>' + L('थ्योरी · प्रैक्टिकल घं.', 'Theory · practical h') + ' ' + qh('thpr') + '</span></div>' +
     '<div class="pp-kpi"><b>' + (x.prShare === null ? '—' : x.prShare + '%') + '</b><span>' + L('प्रैक्टिकल हिस्सा (पाठ्यक्रम ', 'Practical share (curriculum ') + x.prSharePlan + '%)' + qh('prshare') + (x.prLag ? ' <b style="color:var(--red);display:inline;font-size:.72rem">⚠ ' + L('कम', 'low') + '</b>' : '') + '</span></div>' +
@@ -371,6 +373,8 @@ function ticketModal(id) {
 
 /* ================= SETTINGS (Kaushal Pragati options except PIN and monthly survey) ================= */
 var WHATS_NEW = {
+  '2.3.0': ['पिछला रिकॉर्ड (अप्रैल–दिसंबर): तय दिनों में होम पर – महीने-वार इकाई / LO / टॉपिक|Past record (April–December): on Home during the set days – month by month units / LOs / topics',
+    'सत्र-अंत (कक्षा 9/11 और 10/12) अब Admin तय करते हैं – प्रगति में "सत्र-अंत तक पूरा होगा?"|Term end (Class 9/11 and 10/12) set by Admin – Progress shows "Will it finish by term end?"'],
   '2.2.0': ['नई कक्षा में सवाल: "सामान्यतः प्रत्येक सप्ताह VE की कितनी कक्षाएँ चलती है?" और "सामान्यतः प्रत्येक Period कितने मिनट का होता है?"|New-class questions reworded (classes per week, minutes per period)',
     'रोज़ के सत्र में: "आज कितने period संचालित किए गए?" और "कुल कितने मिनट पढ़ाया गया?" – कुल मिनट सभी पीरियड में बराबर बँटते हैं|Daily session asks periods held today and total minutes taught – minutes are shared equally across periods',
     'Period के मिनट अब डिफ़ॉल्ट 45|Default period length is now 45 minutes', 'VTP और स्कूल सूची अब Admin से अपडेट होती है|VTP and school lists are now updated from the Admin app'],
@@ -457,7 +461,7 @@ function restoreModal() {
       if (!r || !r.ok) return toast(L('नहीं हो सका', 'Could not restore'));
       var d = r.data, have = {}, pend = {}; S.forms.forEach(function (f) { have[f.id] = 1; }); S.checkins.forEach(function (c) { have[c.id] = 1; });
       S.outbox.forEach(function (o) { if (o.ref) pend[o.ref.id] = 1; });
-      var forms = (d.sessions || []).filter(function (f) { return !pend[f.id]; }).map(function (f) { f.sync = 'synced'; return f; }), chk = (d.checkins || []).filter(function (c) { return !pend[c.id]; }).map(function (c) { c.sync = 'synced'; return c; });
+      var forms = (d.sessions || []).concat(d.past || []).filter(function (f) { return !pend[f.id]; }).map(function (f) { f.sync = 'synced'; return f; }), chk = (d.checkins || []).filter(function (c) { return !pend[c.id]; }).map(function (c) { c.sync = 'synced'; return c; });
       var secs = (d.sections || []).filter(function (s) { return !S.sections.some(function (x) { return x.id === s.id && x.updated > s.updated; }); });
       return Promise.all([d.profile && !S.profile ? kvSet('profile', d.profile) : null, DB.putMany('sections', secs), DB.putMany('forms', forms), DB.putMany('checkins', chk)]).then(loadState).then(ensureAllCurricula).then(function () {
         toast(L('वापस आया ✓ ', 'Restored ✓ ') + forms.length + L(' एंट्री, ', ' entries, ') + chk.length + ' check-in', 4000); viewSettings();
@@ -520,6 +524,10 @@ applyDisplay();
 
 /* ================= v2.1: "?" help next to each item (short – what it is, how to fill, how to read) ================= */
 var HELPQ = {
+  finish: ['सत्र-अंत तक पूरा होगा?|Will it finish by term end?', 'बाकी घंटे = पाठ्यक्रम के कुल घंटे − अब तक के क्रेडिट घंटे। संभव घंटे = सत्र-अंत तक बचे कार्य-दिवस (Admin कैलेंडर) × (साप्ताहिक कक्षाएँ ÷ 6) × पीरियड के मिनट। संभव ≥ बाकी हो तो ✅, नहीं तो 🔴 और कमी के घंटे।|Hours left = total planned hours − credited hours so far. Possible hours = working days left to term end (Admin calendar) × (classes per week ÷ 6) × minutes per period. ✅ if possible ≥ left, else 🔴 with the hours short.'],
+  past: ['पिछला रिकॉर्ड|Past record', 'अप्रैल से दिसंबर तक हर कक्षा में क्या पढ़ाया, महीने-वार एक बार भरें। हर महीने उस महीने के आखिरी दिन तक की कुल स्थिति भरें – अगला महीना पिछले से भरा हुआ खुलता है, बस आगे बढ़ाएँ। यह पेज सिर्फ़ तय दिनों तक खुला है; रोज़ का सत्र पहले जैसा भरते रहें।|Fill once, month by month, what was taught in each class from April to December. For each month fill the overall status as on its last day – the next month opens pre-filled, just move it forward. The page is open only for the set days; keep filling daily sessions as usual.'],
+  pastdays: ['दिन|Days', 'उस महीने कितने दिन इस कक्षा की VE कक्षा हुई (एक दिन = एक पीरियड)। अधिकतम = उस महीने के कार्य-दिवस। 0 हो तो कारण चुनें।|Days this class had VE that month (one day = one period). Max = that month\'s working days. If 0, pick a reason.'],
+  pastunits: ['इकाई / LO स्थिति|Unit / LO status', 'पूरा = इकाई के सभी LO पूरे, पूरे थ्योरी व प्रैक्टिकल घंटे गिने जाते हैं। आंशिक = इकाई खुलती है, हर LO के लिए पूरा / आंशिक / शुरू नहीं। आंशिक LO में जो टॉपिक व गतिविधियाँ हुईं उन्हें टैप करें – घंटे उसी हिस्से से गिने जाते हैं। पिछले महीने से पीछे नहीं जा सकते।|Done = every LO of the unit complete, full theory and practical hours. Partial = the unit opens, each LO gets done / partial / not started. In a partial LO tap the topics and activities taught – hours are counted from that share. Status cannot go below last month.'],
   checkin: ['Check-in|Check-in', 'स्कूल पहुँचकर रोज़ एक बार "आज का Check-in करें" दबाएँ – सेल्फ़ी लें, लोकेशन अपने-आप आती है। आज का सत्र Check-in के बाद ही भरा जा सकता है।|Once a day at school press "Check in for today" – take a selfie; location is captured automatically. Today\'s session can be filled only after check-in.'],
   home: ['मेरी कक्षाएँ|My classes', 'हर कक्षा (जॉब रोल + कक्षा) का एक कार्ड। "आज का सत्र भरें" दबाएँ। लाल "बाकी" लिंक = कल की एंट्री छूटी है – वहीं से भरें। हरा ✓ = आज भरा जा चुका।|One card per class (job role + class). Press "Fill today\'s session". Red "Pending" link = yesterday\'s entry is missing – fill it from there. Green ✓ = done today.'],
   coursepct: ['पाठ्यक्रम %|Course %', 'इस कक्षा के पूरे पाठ्यक्रम (सभी LO के तय घंटे) में से कितना पढ़ाया गया। सत्यापित LO पूरे गिने जाते हैं, बाकी LO के घंटे अधिकतम {cap}% तक।|How much of this class\'s full curriculum (planned hours of all LOs) is taught. Verified LOs count fully, others up to {cap}% of their hours.'],

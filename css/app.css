@@ -251,3 +251,13 @@ details.unit-d>summary .chev{display:inline-block;transition:transform .15s;marg
 .autodone{font-size:.8rem;background:var(--pearl);border-radius:8px;padding:7px 9px;margin-top:8px}
 .uptag{display:inline-block;font-size:.75rem;background:#fff6e3;color:#8a5a00;border:1px solid var(--gold);border-radius:12px;padding:2px 10px;margin:0 0 8px}
 .uptag.hidden{display:none}
+/* v2.3 past record */
+.past-card{background:#fff6e3;border:1px solid var(--gold);border-radius:12px;padding:10px 12px;margin:10px 0}
+.mon-strip{display:flex;gap:6px;overflow-x:auto;padding:4px 0 8px}.mon-strip .mon{flex:none;border:1.5px solid var(--line);background:var(--card);border-radius:18px;padding:6px 10px;font-size:.8rem;font-family:var(--font)}
+.mon-strip .mon.on{background:var(--primary);color:#fff;border-color:var(--primary)}.mon-strip .mon.done:not(.on){border-color:var(--teal);color:var(--teal)}.mon-strip .mon.dis{opacity:.4}
+.seg3{display:flex;border:1.5px solid var(--primary);border-radius:10px;overflow:hidden;margin-top:6px}.seg3 button{flex:1;border:0;background:var(--card);padding:9px 4px;font-size:.8rem;font-family:var(--font);color:var(--primary)}
+.seg3 button.on{background:var(--primary);color:#fff}.seg3 button.dis{opacity:.35}.seg3.pct button{padding:7px 2px}
+.past-unit{border:1px solid var(--line);border-radius:12px;padding:10px;margin:8px 0;background:var(--card)}
+.past-los{margin-top:8px;border-left:3px solid var(--gold);padding-left:8px}.past-lo{padding:8px 0;border-bottom:1px dashed var(--line)}
+.tchip.lock{opacity:.75;border-style:dashed}
+.past-sum{background:var(--pearl);border-radius:10px;padding:8px 10px;font-size:.85rem;margin:10px 0}.past-sum.warn{background:#fdecea;border-left:4px solid var(--red,#A8323A)}

@@ -12,7 +12,8 @@ function vctPct_(a, b) { return b > 0 ? Math.round(a / b * 100) : 0; }
 function vctTerm(sec, R, today) {
   if (sec.termStart && sec.termEnd) return { start: String(sec.termStart).slice(0, 10), end: String(sec.termEnd).slice(0, 10), own: true };
   var y = new Date(today + 'T00:00:00').getMonth() < 3 ? Number(today.slice(0, 4)) - 1 : Number(today.slice(0, 4));
-  var s = String(R.term_start_default || '04-01'), e = String(R.term_end_default || '02-28');
+  var board = Number(sec.cls) === 10 || Number(sec.cls) === 12;   // v2.3: Admin sets one end date for Class 9/11 and one for 10/12
+  var s = String(R.term_start_default || '04-01'), e = String((board ? R.term_end_board : R.term_end_default) || R.term_end_default || '03-31');
   var start = y + '-' + s, end = (e < s ? y + 1 : y) + '-' + e;
   return { start: start, end: end, own: false };
 }
@@ -34,16 +35,70 @@ function vctExpectedDays(a, b, R) {
   return exp;
 }
 
+/* v2.3 past record (Apr–Dec 2026, filled once in the 1–10 Jan window).
+ * One record per class per month = status "as on the last day of the month":
+ *   { month:'2026-05', days, reason, lo: { loId: { s:'d'|'p'|'n', tt:[topic idx], pa:[activity idx], tp:%, pp:%, th:h, pr:h } } }
+ * th / pr = cumulative hours worked out on the phone from the curriculum (done = planned; part = share of topics ticked, or % when the part has no topics).
+ * Turned into one synthetic "past" session per month carrying only the month's increase, so the LO engine treats it like any session. */
+function vctPastHours(lo, st) {   // cumulative theory / practical hours of one LO from its past-record state
+  var pl = kpPlan(lo), nt = (lo.tt || []).length, np = (lo.pa || []).length;
+  if (!st || st.s === 'n' || !st.s) return { th: 0, pr: 0 };
+  if (st.s === 'd') return { th: pl.th, pr: pl.pr };
+  var ft = nt ? Math.min(1, (st.tt || []).length / nt) : (Number(st.tp) || 0) / 100, fp = np ? Math.min(1, (st.pa || []).length / np) : (Number(st.pp) || 0) / 100;
+  return { th: pl.th * ft, pr: pl.pr * fp };
+}
+function vctPastSessions(sec, los, past) {
+  var byId = {}, prev = {}, out = []; los.forEach(function (l) { byId[l.id] = l; });
+  (past || []).filter(function (p) { return p && p.month && p.status !== 'void'; }).sort(function (a, b) { return a.month < b.month ? -1 : 1; }).forEach(function (p) {
+    var y = Number(p.month.slice(0, 4)), m = Number(p.month.slice(5, 7)), date = p.month + '-' + vctPad_(new Date(y, m, 0).getDate());
+    var f = { id: 'past-' + p.month, past: true, held: true, date: date, mpp: 60, los: [], split: {}, ticks: [], loStatus: {}, days: Number(p.days) || 0 }, lo = p.lo || {};
+    Object.keys(lo).forEach(function (id) {
+      var L = byId[id], st = lo[id]; if (!L) return;
+      var h = vctPastHours(L, st), was = prev[id] || { th: 0, pr: 0 }, dt = Math.max(0, h.th - was.th), dp = Math.max(0, h.pr - was.pr);
+      prev[id] = { th: Math.max(h.th, was.th), pr: Math.max(h.pr, was.pr) };
+      var nt = (L.tt || []).length, np = (L.pa || []).length, i;
+      if (st.s === 'd') { for (i = 0; i < nt; i++) f.ticks.push(id + '|t|' + i); for (i = 0; i < np; i++) f.ticks.push(id + '|p|' + i); }
+      else if (st.s === 'p') { (st.tt || []).forEach(function (k) { f.ticks.push(id + '|t|' + k); }); (st.pa || []).forEach(function (k) { f.ticks.push(id + '|p|' + k); }); }
+      if (dt + dp > 1e-9) { f.los.push(id); f.split[id] = { th: dt, pr: dp }; }
+      if (st.s === 'p') f.loStatus[id] = 'Continuing';
+    });
+    f.loH = Object.keys(f.split).reduce(function (t, k) { return t + f.split[k].th + f.split[k].pr; }, 0);
+    out.push(f);
+  });
+  return out;
+}
+/* month check of the past record: LO hours of the month vs hours the entered days allow (days × minutes per period) */
+function vctPastCheck(loH, days, mpp, R) {
+  var cap = (Number(days) || 0) * (Number(mpp) || 45) / 60, ratio = cap > 0 ? loH / cap : (loH > 0.05 ? 99 : 0);
+  return { cap: vctR1_(cap), loH: vctR1_(loH), ratio: Math.round(ratio * 10) / 10, warn: loH > 0.05 && ratio > (Number(R.past_warn_ratio) || 1.5) };
+}
+
 /*  sec      – class {id, jr, cls, sec, ppw, mpp, enB, enG, termStart, termEnd}
  *  los      – active LOs of that job role + class
  *  sessions – this class's submitted (not void) session records
  *  R        – rules; today – 'yyyy-mm-dd' */
-function vctSectionStats(sec, los, sessions, R, today) {
-  var list = sessions.filter(function (f) { return f.status !== 'void'; }).sort(function (a, b) { return a.date < b.date ? -1 : a.date > b.date ? 1 : 0; });
+function vctSectionStats(sec, los, sessions, R, today, past) {
+  var pastS = vctPastSessions(sec, los, past);
+  var list = pastS.concat(sessions.filter(function (f) { return f.status !== 'void'; })).sort(function (a, b) { return a.date < b.date ? -1 : a.date > b.date ? 1 : 0; });
   var eng = kpLoEngine(los, list, R, null), core = kpSectionCore(eng), units = kpUnits(eng);
   var o = { secId: sec.id, P: vctR1_(core.P), C: vctR1_(core.C), cov: vctPct_(core.C, core.P), useful: vctR1_(core.useful), thP: vctR1_(core.thP), prP: vctR1_(core.prP), thU: vctR1_(core.thU), prU: vctR1_(core.prU),
     thA: vctR1_(core.thA), prA: vctR1_(core.prA), remH: vctR1_(core.rev), cnt: core.cnt, loTotal: eng.order.length };
   // pace (same rule as Kaushal Pragati): useful hours ÷ (planned hours × share of term gone)
+  // v2.3 past record share: coverage from April–December alone, days and hours delivered
+  var pc = pastS.length ? kpSectionCore(kpLoEngine(los, pastS, R, null)) : null, pDays = 0, pLoH = 0;
+  pastS.forEach(function (f) { pDays += f.days; pLoH += f.loH; });
+  o.past = { months: pastS.length, last: pastS.length ? pastS[pastS.length - 1].date.slice(0, 7) : '', days: pDays, delivered: vctR1_(pDays * (Number(sec.mpp) || 45) / 60), loH: vctR1_(pLoH),
+    C: pc ? vctR1_(pc.C) : 0, cov: pc ? vctPct_(pc.C, core.P) : 0, thU: pc ? vctR1_(pc.thU) : 0, prU: pc ? vctR1_(pc.prU) : 0 };
+  // hours-based coverage at the end of each month (useful hours capped per LO ÷ planned), April → today
+  var cum = {}, cap = {}, mon = [], curM = '', usefulNow = 0;
+  eng.order.forEach(function (id) { cap[id] = eng.map[id].plan.ph; cum[id] = 0; });
+  list.forEach(function (f) {
+    if (!f.held) return; var mm = f.date.slice(0, 7);
+    if (curM && mm !== curM) mon.push({ m: curM, cov: vctPct_(usefulNow, core.P) }); curM = mm;
+    var sp = kpSessionSplit(f); Object.keys(sp).forEach(function (id) { if (cum[id] === undefined) return; var add = sp[id].th + sp[id].pr, before = Math.min(cum[id], cap[id]); cum[id] += add; usefulNow += Math.min(cum[id], cap[id]) - before; });
+  });
+  if (curM) mon.push({ m: curM, cov: vctPct_(usefulNow, core.P) });
+  o.monthly = mon;
   var t = vctTerm(sec, R, today), total = Math.max(1, vctDays_(t.start, t.end)), gone = vctDays_(t.start, today), el = Math.max(0, Math.min(1, gone / total));
   o.term = t; o.el = Math.round(el * 1000) / 10; o.expected = vctR1_(core.P * el);
   o.pace = o.expected > 0 ? Math.round(core.useful / (core.P * el) * 100) : null;
@@ -56,6 +111,7 @@ function vctSectionStats(sec, los, sessions, R, today) {
   // sessions, attendance, remedial, reasons, weekly hours
   var held = 0, notHeld = 0, reasons = {}, pres = 0, poss = 0, att = [], low = 0, remS = 0, remN = 0, remLast = 0, wk = {}, thisWeek = vctWeek_(today), lastDate = '';
   list.forEach(function (f) {
+    if (f.past) return;   // past record: no sessions / attendance / weekly figures (those count from the app's start)
     lastDate = f.date > lastDate ? f.date : lastDate;
     if (!f.held) { notHeld++; var k = f.reason || 'Other'; reasons[k] = (reasons[k] || 0) + 1; return; }
     held++; var p = Number(f.present) || 0, e = Number(f.enrolled) || 0; pres += p; poss += e;
@@ -65,8 +121,12 @@ function vctSectionStats(sec, los, sessions, R, today) {
     if (tt.rev > 0 || Number(f.remN) > 0) { remS++; remN += Number(f.remN) || 0; remLast = Number(f.remN) || remLast; }
   });
   // projected finish only once there is enough data (5+ sessions held and 3% of the course taught)
-  o.eta = held >= 5 && core.useful >= 0.03 * core.P && gone > 0 ? vctAdd_(t.start, Math.round(gone * core.P / core.useful)) : '';
+  o.eta = held + o.past.days >= 5 && core.useful >= 0.03 * core.P && gone > 0 ? vctAdd_(t.start, Math.round(gone * core.P / core.useful)) : '';
   o.etaLate = !!(o.eta && o.eta > t.end);
+  // v2.3 can it finish by the term end? hours still needed vs hours the timetable allows in the remaining working days (Admin calendar)
+  var need = Math.max(0, core.P - core.C), left = today < t.end ? vctExpectedDays(vctAdd_(today, 1), t.end, R) : 0;
+  var can = left * (Number(sec.ppw) || 0) / 6 * (Number(sec.mpp) || 45) / 60;
+  o.finish = { need: vctR1_(need), can: vctR1_(can), days: Math.round(left), short: vctR1_(Math.max(0, need - can)), ok: need <= can + 0.05, end: t.end };
   o.held = held; o.notHeld = notHeld; o.reasons = reasons; o.present = pres; o.possible = poss; o.att = poss ? vctPct_(pres, poss) : null;
   o.last10 = att.slice(-10); o.lowDays = low; o.remSessions = remS; o.remStudents = remN; o.remLast = remLast; o.lastDate = lastDate;
   o.weekPlan = vctR1_((Number(sec.ppw) || 0) * (Number(sec.mpp) || 0) / 60);
