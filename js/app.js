@@ -13,7 +13,7 @@ var RULES = { verify_hours_pct: 50, verify_tick_pct: 60, verify_practical_pct: 5
   checkin_gps_required: true, checkin_required: true, comment_overdue_days: 3, vt_notice: '', auto_complete: true, workdays: {} };
 var DEFAULT_RULES = Object.assign({}, RULES);
 var NOT_HELD = [['Holiday', 'अवकाश|Holiday'], ['Exam', 'परीक्षा|Exam'], ['VT leave', 'VT अवकाश पर|VT on leave'], ['VT other duty', 'VT अन्य ड्यूटी पर|VT on other duty'], ['No students', 'छात्र उपस्थित नहीं|No students'], ['Lab not available', 'लैब/कक्ष उपलब्ध नहीं|Lab not available'], ['Event', 'कार्यक्रम / समारोह|Function / event'], ['Half day', 'आधा दिन (कक्षा नहीं लगी)|Half day (class not held)'], ['Other', 'अन्य|Other']];
-var CARD_TYPES = [['th', 'थ्योरी|Theory'], ['pr', 'प्रैक्टिकल|Practical'], ['mix', 'आधा-आधा|Half-half'], ['rev', 'उपचारात्मक|Remedial']];
+var CARD_TYPES = [['th', 'थ्योरी|Theory'], ['pr', 'प्रैक्टिकल|Practical'], ['mix', 'मिश्रित|Mix'], ['rev', 'उपचारात्मक|Remedial']];
 var CARD_NOTES = {
   th: 'पूरा पीरियड इस LO के थ्योरी घंटों में जुड़ेगा।|The whole period adds to this LO\'s theory hours.',
   pr: 'पूरा पीरियड इस LO के प्रैक्टिकल घंटों में जुड़ेगा।|The whole period adds to this LO\'s practical hours.',

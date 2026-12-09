@@ -10,7 +10,7 @@ function kpPlan(lo) {
   else if (Math.abs(s - ph) > 0.05) { fix = 'scale'; th = ph * th / s; pr = ph * pr / s; }
   return { ph: ph, th: th, pr: pr, fix: fix, needPr: pr > 0.05 };
 }
-/* period cards (v1.6): each period = one LO + theory / practical / half-half / revision; returns periods per LO */
+/* period cards (v1.6): each period = one LO + theory / practical / mix / revision; returns periods per LO */
 function kpCardSplit(cards) {
   var o = {};
   (cards || []).forEach(function (c) {
