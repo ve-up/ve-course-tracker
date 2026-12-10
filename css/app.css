@@ -268,3 +268,6 @@ details.unit-d>summary .chev{display:inline-block;transition:transform .15s;marg
 .past-lo .tchip{background:#fdf3e1;border-color:#f0d39b}.past-lo .tchip.on{background:var(--gold);border-color:var(--gold);color:#1D3256}
 .mon-strip .mon.stale{border-color:var(--red,#A8323A);color:var(--red,#A8323A)}
 .past-done{background:var(--pearl);border-radius:10px;padding:8px 10px;margin:6px 0}.linkbtn{background:none;border:0;padding:0;color:var(--teal);font-weight:600;font-family:var(--font);font-size:.82rem;cursor:pointer;text-align:left}
+/* v2.6 */
+.plan-line{font-size:.8rem;background:#fdf3e1;border-left:3px solid var(--gold);border-radius:6px;padding:6px 8px;margin:8px 0 2px;line-height:1.4}
+#fsBtn{min-width:38px}

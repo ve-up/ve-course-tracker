@@ -56,7 +56,7 @@ function vctPastMonths(sec, los, past) {
     var y = Number(p.month.slice(0, 4)), m = Number(p.month.slice(5, 7)), lo = p.lo || {}, h = {}, add = 0, down = 0;
     Object.keys(lo).forEach(function (id) { if (!byId[id]) return; var x = vctPastHours(byId[id], lo[id]); if (x.th + x.pr > 0) h[id] = x; });
     Object.keys(byId).forEach(function (id) { var a = prev[id] || { th: 0, pr: 0 }, b = h[id] || { th: 0, pr: 0 }, d = (b.th + b.pr) - (a.th + a.pr); if (d > 1e-9) add += d; else if (d < -1e-9) down++; });
-    out.push({ month: p.month, date: p.month + '-' + vctPad_(new Date(y, m, 0).getDate()), days: Number(p.days) || 0, lo: lo, h: h, loH: add, down: down });
+    out.push({ month: p.month, date: p.month + '-' + vctPad_(new Date(y, m, 0).getDate()), days: Number(p.days) || 0, periods: Number(p.periods) || Number(p.days) || 0, lo: lo, h: h, loH: add, down: down });
     prev = h;
   });
   return out;
@@ -66,7 +66,7 @@ function vctPastSessions(sec, los, past) {
   var ms = vctPastMonths(sec, los, past); if (!ms.length) return [];
   var last = ms[ms.length - 1], byId = {}, f = { id: 'past', past: true, held: true, date: last.date, mpp: 60, los: [], split: {}, ticks: [], loStatus: {}, months: ms, days: 0, loH: 0 };
   los.forEach(function (l) { byId[l.id] = l; });
-  ms.forEach(function (m) { f.days += m.days; });
+  f.periods = 0; ms.forEach(function (m) { f.days += m.days; f.periods += m.periods; });
   Object.keys(last.lo).forEach(function (id) {
     var L = byId[id], st = last.lo[id], h = last.h[id], i; if (!L || !st) return;
     var nt = (L.tt || []).length, np = (L.pa || []).length;
@@ -96,8 +96,8 @@ function vctSectionStats(sec, los, sessions, R, today, past) {
   // v2.3 past record share: coverage from April–December alone, days and hours delivered
   var pc = pastS.length ? kpSectionCore(kpLoEngine(los, pastS, R, null)) : null, pDays = 0, pLoH = 0;
   var pMs = pastS.length ? pastS[0].months : [];
-  pastS.forEach(function (f) { pDays += f.days; pLoH += f.loH; });
-  o.past = { months: pMs.length, last: pMs.length ? pMs[pMs.length - 1].month : '', days: pDays, delivered: vctR1_(pDays * (Number(sec.mpp) || 45) / 60), loH: vctR1_(pLoH),
+  var pPer = 0; pastS.forEach(function (f) { pDays += f.days; pPer += f.periods || 0; pLoH += f.loH; });
+  o.past = { months: pMs.length, last: pMs.length ? pMs[pMs.length - 1].month : '', days: pDays, periods: pPer, delivered: vctR1_(pPer * (Number(sec.mpp) || 45) / 60), loH: vctR1_(pLoH),
     C: pc ? vctR1_(pc.C) : 0, cov: pc ? vctPct_(pc.C, core.P) : 0, thU: pc ? vctR1_(pc.thU) : 0, prU: pc ? vctR1_(pc.prU) : 0 };
   // hours-based coverage at the end of each month (useful hours capped per LO ÷ planned), April → today
   var cum = {}, cap = {}, mon = [], curM = '', usefulNow = 0;

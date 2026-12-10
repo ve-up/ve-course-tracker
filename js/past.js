@@ -58,7 +58,7 @@ function viewPast() {
   var ym = S._pastMon && months.indexOf(S._pastMon) >= 0 && enabled(months.indexOf(S._pastMon)) ? S._pastMon : (firstTodo || months[months.length - 1]);
   var idx = months.indexOf(ym), prevM = idx > 0 ? months[idx - 1] : null, prev = prevM ? pastRec(sec, prevM) : null, mine = pastRec(sec, ym);
   var base = JSON.parse(JSON.stringify((mine || prev || {}).lo || {})), floor = prev ? prev.lo || {} : {};
-  var f = { days: mine ? mine.days : '', reason: mine ? mine.reason : '', reasonOther: mine ? mine.reasonOther || '' : '', lo: base, open: {}, dirty: false, showDone: false };
+  var f = { days: mine ? mine.days : '', periods: mine ? (mine.periods || mine.days) : '', reason: mine ? mine.reason : '', reasonOther: mine ? mine.reasonOther || '' : '', lo: base, open: {}, dirty: false, showDone: false };
   var hidLo = function (l) { return (floor[l.id] || {}).s === 'd'; };   // completed in an earlier month → hidden here
   var visLos = function (u) { return u.los.filter(function (l) { return !hidLo(l); }); };
   var vState = function (u) { var v = visLos(u), d = 0, n = 0; v.forEach(function (l) { var x = (f.lo[l.id] || {}).s || 'n'; if (x === 'd') d++; else if (x === 'n') n++; }); return d === v.length ? 'd' : n === v.length ? 'n' : 'p'; };
@@ -77,7 +77,7 @@ function viewPast() {
     var byId = {}; los.forEach(function (l) { byId[l.id] = l; });
     Object.keys(f.lo).forEach(function (id) { var l = byId[id], x = f.lo[id]; if (!l) return; var h = vctPastHours(l, x); x.th = Math.round(h.th * 100) / 100; x.pr = Math.round(h.pr * 100) / 100; x.u = l.p + '-' + l.u; x.nt = (l.tt || []).length; x.np = (l.pa || []).length; });
     var recs = pastOf(sec).filter(function (r) { return r.month < ym && r.status !== 'stale'; }).concat([{ month: ym, lo: f.lo }]);
-    var ms = vctPastMonths(sec, los, recs), me = ms[ms.length - 1], ck = vctPastCheck(me ? me.loH : 0, f.days, sec.mpp, RULES);
+    var ms = vctPastMonths(sec, los, recs), me = ms[ms.length - 1], ck = vctPastCheck(me ? me.loH : 0, Number(f.periods) || 0, sec.mpp, RULES);
     ck.down = me && ms.length > 1 ? me.down : 0;   // LOs with fewer hours than last month (lower status / fewer topics / lower %)
     return ck;
   }
@@ -115,20 +115,22 @@ function viewPast() {
       (secs.length > 1 ? '<div class="chips" style="margin-bottom:6px">' + secs.map(function (s) { return '<button type="button" class="chip' + (s.id === sec.id ? ' on' : '') + '" data-psec="' + s.id + '">' + esc(L('कक्षा ', 'Class ') + s.cls + ' · ' + s.jrName) + '</button>'; }).join('') + '</div>' : '<p class="small muted">' + esc(L('कक्षा ', 'Class ') + sec.cls + ' · ' + sec.jrName) + '</p>') +
       '<div class="mon-strip">' + months.map(function (m, i) { var r = pastRec(sec, m), st = r && r.status === 'stale', en = enabled(i); return '<button type="button" class="mon' + (m === ym ? ' on' : '') + (r && !st ? ' done' : '') + (st ? ' stale' : '') + (en ? '' : ' dis') + '" data-pm="' + m + '"' + (en ? '' : ' disabled') + '>' + esc(LL(PAST_MON[Number(m.slice(5, 7)) - 1]).slice(0, LANG === 'hi' ? 6 : 3)) + (st ? ' ⚠' : r ? ' ✓' : '') + '</button>'; }).join('') + '</div>' +
       (mine && mine.status === 'stale' ? '<div class="alert err">⚠ ' + L('पिछले महीने में बदलाव हुआ है – यह महीना देखकर दोबारा Submit करें। तब तक यह और आगे के महीने डैशबोर्ड पर नहीं गिने जाएँगे।', 'An earlier month was changed – check this month and submit it again. Until then this and later months are not counted on the dashboard.') + '</div>' : '') +
-      '<div class="datenote">📅 ' + L('<b>' + monName(ym) + '</b> के आखिरी दिन तक की स्थिति भरें (कुल मिलाकर, सिर्फ़ इस महीने की नहीं)।', 'Fill the status <b>as on the last day of ' + monName(ym) + '</b> (overall, not only this month).') + '</div>' +
-      '<div class="q"><span class="stepno">1</span>' + L('इस महीने कितने दिन VE की कक्षा ली?', 'On how many days were VE classes taken this month?') + ' ' + qh('pastdays') + '</div>' +
-      '<div class="stp-row"><span class="lbl">' + L('दिन (= पीरियड), अधिकतम ', 'Days (= periods), max ') + maxD + '</span>' + stepper('pDays', f.days === '' ? 0 : f.days, 0, maxD, 1) + '</div>';
+      '<div class="datenote">📅 ' + L('<b>' + monName(ym) + '</b> के आखिरी दिन तक की स्थिति भरें।', 'Fill the status <b>as on the last day of ' + monName(ym) + '</b>.') + '</div>' +
+      '<div class="q"><span class="stepno">1</span>' + L('उक्त माह में कितनी VE कक्षाएँ संचालित की गई थीं?', 'How many VE classes were held in that month?') + ' ' + qh('pastdays') + '</div>' +
+      '<div class="stp-row"><span class="lbl">' + L('कक्षाएँ (दिन), अधिकतम ', 'Classes (days), max ') + maxD + '</span>' + stepper('pDays', f.days === '' ? 0 : f.days, 0, maxD, 1) + '</div>' +
+      (Number(f.days) > 0 ? '<div class="q" style="margin-top:8px"><span class="stepno">2</span>' + L('उक्त माह में VE के कितने period पढ़ाए गए थे?', 'How many VE periods were taught in that month?') + ' ' + qh('pastper') + '</div>' +
+        '<div class="stp-row"><span class="lbl">' + L('Period, ', 'Periods, ') + f.days + '–' + f.days * 4 + '</span>' + stepper('pPer', f.periods, f.days, f.days * 4, 1) + '</div>' : '');
     if (Number(f.days) === 0 && f.days !== '') h += '<div class="q" style="margin-top:8px">' + L('कक्षा क्यों नहीं हुई?', 'Why were there no classes?') + '</div>' + chipRow('preason', NOT_HELD.map(function (r) { return [r[0], LL(r[1])]; }), f.reason) + '<input id="pOther" class="' + (f.reason === 'Other' ? '' : 'hidden') + '" placeholder="' + L('कारण लिखें', 'Write the reason') + '" value="' + esc(f.reasonOther) + '">';
-    h += '<div class="q" style="margin-top:12px"><span class="stepno">2</span>' + L('इकाई-वार स्थिति', 'Status by unit') + ' ' + qh('pastunits') + '</div><p class="tiny muted" style="margin:0 0 6px">' + L('पूरा = इकाई के सभी LO पूरे (पूरे घंटे)। आंशिक = LO-वार भरें। कोई भी विकल्प कभी भी चुन सकते हैं।', 'Done = every LO of the unit complete (full hours). Partial = fill LO by LO. Any choice can be picked at any time.') + '</p>' + doneSummary();
+    h += '<div class="q" style="margin-top:12px"><span class="stepno">' + (Number(f.days) > 0 ? 3 : 2) + '</span>' + L('इकाई-वार स्थिति', 'Status by unit') + ' ' + qh('pastunits') + '</div><p class="tiny muted" style="margin:0 0 6px">' + L('पूरा = इकाई के सभी LO पूरे (पूरे घंटे)। आंशिक = LO-वार भरें। कोई भी विकल्प कभी भी चुन सकते हैं।', 'Done = every LO of the unit complete (full hours). Partial = fill LO by LO. Any choice can be picked at any time.') + '</p>' + doneSummary();
     units.forEach(function (u) {
       var v = visLos(u); if (!v.length) return;
       var us = vState(u), umin = v.every(function (l) { return minOf(l.id) !== 'n'; }) ? 'p' : 'n', show = us === 'p' || f.open[u.k];
       h += '<div class="past-unit"><div class="row between"><b class="small">' + esc(u.p + '-' + u.u + ' ' + u.name) + '</b><span class="tiny muted">' + v.length + (v.length < u.los.length ? '/' + u.los.length : '') + ' LO</span></div>' + seg3('u:' + u.k, show && us !== 'd' ? 'p' : us, umin) +
         (show && us !== 'd' ? '<div class="past-los">' + v.map(loBlock).join('') + '</div>' : '') + '</div>';
     });
-    h += '<div class="past-sum' + (ck.warn || ck.down ? ' warn' : '') + '">' + L('इस महीने जुड़े LO घंटे: ', 'LO hours added this month: ') + '<b>' + ck.loH + '</b> · ' + L('दिनों से संभव: ', 'possible from days: ') + '<b>' + ck.cap + '</b>' +
+    h += '<div class="past-sum' + (ck.warn || ck.down ? ' warn' : '') + '">' + L('इस माह जोड़े गए LO के कुल घंटे: <b>' + ck.loH + '</b> पर उक्त माह के period के आधार पर उपलब्ध घंटे मात्र <b>' + ck.cap + '</b> हैं।', 'LO hours added this month: <b>' + ck.loH + '</b>, but hours available from that month\'s periods are only <b>' + ck.cap + '</b>.') +
       (ck.down ? '<div>⚠ ' + L(ck.down + ' LO पिछले महीने से कम – घंटे घटेंगे।', ck.down + ' LO(s) lower than last month – hours will reduce.') + '</div>' : '') +
-      (ck.warn ? '<div>⚠ ' + L('LO घंटे दिनों से बहुत ज़्यादा हैं – स्थिति या दिन दोबारा देखें। फिर भी Submit कर सकते हैं (यह डेटा गुणवत्ता में दर्ज होगा)।', 'LO hours are far above what the days allow – please check the status or days. You can still submit (it is logged under data quality).') + '</div>' : '') + '</div>' +
+      (ck.warn ? '<div>⚠ ' + L('LO घंटे period से बहुत ज़्यादा हैं – स्थिति या period दोबारा देखें। फिर भी Submit कर सकते हैं।', 'LO hours are far above what the periods allow – please check the status or periods. You can still submit.') + '</div>' : '') + '</div>' +
       '<div class="submit-bar two"><button class="btn ghost" id="pCancel">' + L('रद्द करें', 'Cancel') + '</button><button class="btn" id="pSave">Submit</button></div>';
     var main = render(h); window.scrollTo(0, y);
     bindFormHead(function () { return f.dirty; }, '#home');
@@ -137,7 +139,7 @@ function viewPast() {
     var swap = function (fn, title) { if (f.dirty) confirmBox(title, '<p>' + L('इस महीने का भरा हुआ हट जाएगा।', 'What you filled for this month will be lost.') + '</p>', L('हाँ', 'Yes'), 'red').then(function (ok2) { if (ok2) fn(); }); else fn(); };
     $$('[data-psec]').forEach(function (b) { b.onclick = function () { swap(function () { S._pastSec = b.dataset.psec; S._pastMon = null; viewPast(); }, L('कक्षा बदलें?', 'Change class?')); }; });
     $$('[data-pm]').forEach(function (b) { b.onclick = function () { swap(function () { S._pastMon = b.dataset.pm; viewPast(); }, L('महीना बदलें?', 'Change month?')); }; });
-    bindSteppers(main, function (id, v) { if (id === 'pDays') { f.days = v; f.dirty = true; draw(); } });
+    bindSteppers(main, function (id, v) { if (id === 'pDays') { f.days = v; f.periods = Math.max(v, Math.min(v * 4, Number(f.periods) || v)); f.dirty = true; draw(); } if (id === 'pPer') { f.periods = v; f.dirty = true; draw(); } });
     if ($('[data-chips="preason"]')) bindChipRow(main, 'preason', function (v) { f.reason = v; f.dirty = true; $('#pOther').classList.toggle('hidden', v !== 'Other'); });
     var po = $('#pOther'); if (po) po.oninput = function () { f.reasonOther = po.value; f.dirty = true; };
     $$('[data-seg] button').forEach(function (b) { b.onclick = function () {
@@ -155,7 +157,7 @@ function viewPast() {
       if (f.reason === 'Other' && Number(f.days) === 0 && String(f.reasonOther).trim().length < 3) return toast(L('कारण लिखें', 'Write the reason'), 4000);
       var c = calc(), lo = {};
       Object.keys(f.lo).forEach(function (id) { if (f.lo[id].s && (f.lo[id].s !== 'n' || floor[id] || (mine && (mine.lo || {})[id]))) lo[id] = f.lo[id]; });
-      var rec = { id: 'PST-' + sec.id + '-' + ym, type: 'past', vt: S.user.uid, secId: sec.id, jr: sec.jr, jrName: sec.jrName, sector: sec.sector, cls: sec.cls, month: ym, days: Number(f.days) || 0,
+      var rec = { id: 'PST-' + sec.id + '-' + ym, type: 'past', vt: S.user.uid, secId: sec.id, jr: sec.jr, jrName: sec.jrName, sector: sec.sector, cls: sec.cls, month: ym, days: Number(f.days) || 0, periods: Number(f.days) ? Math.max(Number(f.days), Number(f.periods) || Number(f.days)) : 0,
         reason: Number(f.days) ? '' : f.reason, reasonOther: Number(f.days) ? '' : f.reasonOther, mpp: sec.mpp || 45, lo: lo, cap: c.cap, loH: c.loH, ratio: c.ratio, warn: c.warn,
         created: new Date().toISOString(), status: 'submitted', sync: 'pending', appVer: VCT_CONFIG.APP_VERSION };
       // a lower status than this month's saved one changes the later months: they are held until the VT updates them
@@ -169,7 +171,7 @@ function viewPast() {
           route('#home');
         });
       };
-      var warnHours = function (next) { if (c.warn) confirmBox('⚠ ' + L('घंटे ज़्यादा लग रहे हैं', 'Hours look too high'), '<p>' + L('इस महीने LO घंटे ' + c.loH + ', पर ' + f.days + ' दिनों से लगभग ' + c.cap + ' घंटे ही संभव हैं। फिर भी Submit करें?', 'LO hours this month are ' + c.loH + ', but ' + f.days + ' days allow about ' + c.cap + ' h. Submit anyway?') + '</p>', L('हाँ, Submit', 'Yes, submit'), '').then(function (ok2) { if (ok2) next(); }); else next(); };
+      var warnHours = function (next) { if (c.warn) confirmBox('⚠ ' + L('घंटे ज़्यादा लग रहे हैं', 'Hours look too high'), '<p>' + L('इस माह जोड़े गए LO के कुल घंटे ' + c.loH + ' पर ' + f.periods + ' period के आधार पर उपलब्ध घंटे मात्र ' + c.cap + ' हैं। फिर भी Submit करें?', 'LO hours added this month are ' + c.loH + ', but ' + f.periods + ' periods allow only ' + c.cap + ' h. Submit anyway?') + '</p>', L('हाँ, Submit', 'Yes, submit'), '').then(function (ok2) { if (ok2) next(); }); else next(); };
       var warnLater = function (next) { if (later.length) confirmBox('⚠ ' + L('आगे के महीनों पर असर', 'Later months affected'), '<p>' + L('आपने ' + monName(ym) + ' में किसी इकाई / LO / टॉपिक की स्थिति कम की है। इसका असर आगे के महीनों (' + later.map(function (r) { return monName(r.month); }).join(', ') + ') पर पड़ता है।', 'You lowered the status of a unit / LO / topic in ' + monName(ym) + '. This affects the later months (' + later.map(function (r) { return monName(r.month); }).join(', ') + ').') + '</p><p><b>' + L('Submit के बाद ये महीने दोबारा देखकर Submit करने होंगे। तब तक ये डैशबोर्ड पर नहीं गिने जाएँगे।', 'After submitting you must check and submit these months again. Until then they are not counted on the dashboard.') + '</b></p>', L('समझ गया, Submit', 'Understood, submit'), 'red').then(function (ok2) { if (ok2) next(); }); else next(); };
       var warnDown = function (next) { if (c.down) confirmBox('⚠ ' + L('पिछले महीने से कम', 'Lower than last month'), '<p>' + L(c.down + ' LO की स्थिति पिछले महीने से कम है – उनके घंटे घटेंगे और कोर्स की प्रगति कम दिखेगी। फिर भी Submit करें?', c.down + ' LO(s) are lower than last month – their hours will reduce and course progress will go down. Submit anyway?') + '</p>', L('हाँ, Submit', 'Yes, submit'), '').then(function (ok2) { if (ok2) next(); }); else next(); };
       warnLater(function () { warnDown(function () { warnHours(send); }); });
