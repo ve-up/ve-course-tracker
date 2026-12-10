@@ -21,13 +21,13 @@ function viewProgress() {
     '<div class="card"><div class="row between"><b>📍 ' + L('Check-in अनुपालन', 'Check-in compliance') + '</b><span class="small muted">' + L('Admin कैलेंडर', 'Admin calendar') + ' ' + qh('compliance') + '</span></div>' +
     '<div class="pp-kpis"><div class="pp-kpi"><b>' + cm.days + ' / ' + cm.work + '</b><span>' + L('इस माह के कार्य-दिवस', 'Working days this month') + ' (' + cm.pct + '%)</span></div>' +
     '<div class="pp-kpi"><b>' + call.streak + '</b><span>' + L('लगातार दिन (स्ट्रीक)', 'Day streak') + '</span></div></div>' + bar(cm.pct) +
-    '<div class="share-row"><button class="btn ghost sm" id="pMonth">🗓 ' + L('मासिक रिपोर्ट', 'Monthly report') + '</button>' + qh('monthly') + '</div></div>';
+    '<div class="share-row"><button class="btn ghost sm" id="pMonth">🗓 ' + L('रिपोर्ट', 'Report') + '</button>' + qh('monthly') + '</div></div>';
   mySections().forEach(function (s) {
     var x = secStats(s); if (!x) { h += '<div class="card"><b>' + esc(secLabel(s)) + '</b><p class="small muted">' + L('पाठ्यक्रम लोड नहीं हुआ – इंटरनेट के साथ ऐप खोलें।', 'Curriculum not loaded – open the app with internet.') + '</p></div>'; return; }
     h += progressCard(s, x);
   });
   render(h + '<p class="tiny muted center">✓ ' + L('सत्यापित', 'verified') + ' · ◉ ' + L('पूर्ण-असत्यापित', 'claimed') + ' · ◑ ' + L('जारी', 'going') + ' · ◔ ' + L('शुरू', 'started') + ' · ○ ' + L('शुरू नहीं', 'not started') + '</p>');
-  $('#pMonth').onclick = monthlyReportModal;
+  $('#pMonth').onclick = reportModal;
   $$('[data-pshare]').forEach(function (b) { b.onclick = function () { var p = b.dataset.pshare.split('|'); var s = findSec(p[1]); if (p[0] === 'wa') shareWA(classReportText(s)); else if (p[0] === 'pdf') classReportPdf(s); else classReportCsv(s); }; });
 }
 function progressCard(s, x) {
@@ -373,6 +373,7 @@ function ticketModal(id) {
 
 /* ================= SETTINGS (Kaushal Pragati options except PIN and monthly survey) ================= */
 var WHATS_NEW = {
+  '2.7.0': ['"रिपोर्ट": साप्ताहिक / मासिक / वार्षिक – पिछला रिकॉर्ड और LO / इकाई / घंटे की स्थिति के साथ|"Report": weekly / monthly / yearly – with the past record and LO / unit / hours status', '"मेरी एंट्री" में पिछला रिकॉर्ड भी|"My entries" also shows the past record'],
   '2.6.0': ['पिछला रिकॉर्ड: महीने में कितनी कक्षाएँ और कितने period – उपलब्ध घंटे period से|Past record: classes and periods per month – available hours from periods', 'पहले लॉगिन पर पासवर्ड बदलना ज़रूरी नहीं (सेटिंग्स से बदलें)|No forced password change on first login (change it in Settings)',
     'हर कक्षा कार्ड पर "आज क्या पढ़ाना है"|"Teach today" on each class card', 'ऊपर "अ+" बटन – अक्षर बड़े करें|"अ+" button at the top – bigger text', 'रोज़ के फ़ॉर्म में कम "?" – पूरी मदद सेटिंग्स → मदद में|Fewer "?" on the daily form – full help in Settings → Help'],
   '2.5.0': ['पिछला रिकॉर्ड: आखिरी भरा महीना ही मौजूदा स्थिति है – स्थिति कम करने पर घंटे व प्रगति भी घटती है (Submit से पहले चेतावनी)|Past record: the last month filled is the current position – lowering a status lowers hours and progress too (warning before Submit)'],
@@ -575,7 +576,7 @@ var HELPQ = {
   notheld: ['सत्र नहीं हुए|Not held', 'जिन दिनों "कक्षा नहीं हुई" चुना, उनके कारण और गिनती।|Days marked "not held", by reason.'],
   pending: ['सत्यापन बाकी|Pending verification', 'जो LO अपने-आप पूरे हो चुके पर सत्यापन की कोई शर्त अधूरी है (जैसे प्रैक्टिकल घंटे कम)। लाल लाइन में कमी लिखी है।|LOs completed automatically but missing a verification condition (e.g. low practical hours). The red line says what is missing.'],
   units: ['इकाई-वार|By unit', 'इकाई पर टैप करें – उसके सभी LO उनकी स्थिति और घंटों के साथ खुलेंगे। ✓ सत्यापित · ◉ पूर्ण-असत्यापित · ◑ जारी · ◔ शुरू · ○ शुरू नहीं।|Tap a unit to see its LOs with status and hours. ✓ verified · ◉ complete-unverified · ◑ going · ◔ started · ○ not started.'],
-  monthly: ['मासिक रिपोर्ट|Monthly report', 'महीना चुनें – Check-in, हर कक्षा के सत्र, घंटे, उपस्थिति, उपचारात्मक और पूरे हुए LO। WhatsApp पर भेजें या PDF डाउनलोड करें।|Pick a month – check-in, sessions, hours, attendance, remedial and LOs completed per class. Send on WhatsApp or download PDF.'],
+  monthly: ['रिपोर्ट|Report', 'साप्ताहिक, मासिक या वार्षिक (शैक्षणिक वर्ष अप्रैल–मार्च) चुनें। हर कक्षा: पिछला रिकॉर्ड (माह / वर्ष रिपोर्ट में), ऐप की एंट्री (सत्र, घंटे, उपस्थिति, उपचारात्मक, पूरे LO) और अवधि के अंत तक की स्थिति (कवरेज, LO व इकाई, थ्योरी / प्रैक्टिकल घंटे)। WhatsApp या PDF।|Pick weekly, monthly or yearly (academic year April–March). Per class: past record (in month / year reports), app entries (sessions, hours, attendance, remedial, LOs completed) and status at period end (coverage, LOs and units, theory / practical hours). WhatsApp or PDF.'],
   daily: ['दैनिक सारांश|Daily summary', 'किसी दिन का Check-in और सभी कक्षाओं की एंट्री – WhatsApp या PDF।|Check-in and all classes\' entries of a day – WhatsApp or PDF.'],
   reminder: ['अनुस्मारक|Reminder', 'चालू करने पर, तय घंटों तक एंट्री न हो या डेटा sync न हो तो फ़ोन पर सूचना आती है।|When on, the phone notifies you if there is no entry or unsynced data for the set hours.'],
   sync: ['डेटा सिंक|Data sync', 'बिना इंटरनेट सब भरा जा सकता है; नेट आते ही अपने-आप सर्वर पर जाता है। बाकी संख्या 0 होनी चाहिए।|Everything works offline and goes to the server when online. Pending should become 0.'],
@@ -593,3 +594,128 @@ function showQ(key) {
   pop.className = 'on'; pop.onclick = function (e) { if (e.target === pop || e.target.id === 'qOk') pop.className = ''; };
 }
 document.addEventListener('click', function (e) { var b = e.target.closest && e.target.closest('[data-qh]'); if (!b) return; e.preventDefault(); e.stopPropagation(); showQ(b.dataset.qh); }, true);
+
+/* ================= v2.7 REPORT: week / month / academic year – app entries + past record ================= */
+function acadStart(d) { var y = Number(d.slice(0, 4)), m = Number(d.slice(5, 7)); return (m >= 4 ? y : y - 1) + '-04-01'; }
+function weekStart(d) { var x = new Date(d + 'T00:00:00'), k = (x.getDay() + 6) % 7; x.setDate(x.getDate() - k); return isoDate(x); }
+function repRange(kind, key) {
+  var from, to, title;
+  if (kind === 'w') { from = key; to = addDays(key, 6); title = L('साप्ताहिक रिपोर्ट – ', 'Weekly report – ') + fmtDate(from).slice(0, 5) + ' – ' + fmtDate(to); }
+  else if (kind === 'm') { from = key + '-01'; to = addDays(addDays(from, 32).slice(0, 8) + '01', -1); title = L('मासिक रिपोर्ट – ', 'Monthly report – ') + monthName(key); }
+  else { from = key; to = (Number(key.slice(0, 4)) + 1) + '-03-31'; title = L('वार्षिक रिपोर्ट (शैक्षणिक वर्ष) – ', 'Yearly report (academic year) – ') + key.slice(0, 4) + '–' + String(Number(key.slice(0, 4)) + 1).slice(2); }
+  return { kind: kind, key: key, from: from, to: to, end: to > today() ? today() : to, title: title };
+}
+function unitCounts(eng) { var c = { v: 0, c: 0, g: 0, n: 0 }; kpUnits(eng).forEach(function (u) { var n = u.ids.length, st = u.st; if (st.v === n) c.v++; else if (st.v + st.c === n) c.c++; else if (st.n === n) c.n++; else c.g++; }); return c; }
+function repData(kind, key) {
+  var Rg = repRange(kind, key), from = Rg.from, to = Rg.end, sd = setupDate(), fm = from.slice(0, 7), tm = to.slice(0, 7);
+  var ck = to >= sd ? vctCheckinStats(S.checkins, from < sd ? sd : from, to, RULES) : null, rows = [], pastNote = false;
+  mySections().forEach(function (s) {
+    if (!S.cur[s.jr]) return;
+    var los = losOf(s), all = sessionsOf(s), list = all.filter(function (f) { return f.date >= from && f.date <= to; }), held = list.filter(function (f) { return f.held; });
+    var th = 0, pr = 0, rv = 0, pres = 0, poss = 0, rem = 0, done = 0, rs = {};
+    held.forEach(function (f) { var tt = kpSessionTotals(f); th += tt.th; pr += tt.pr; rv += tt.rev; pres += num(f.present); poss += num(f.enrolled); rem += num(f.remN); done += Object.keys(f.done || {}).length; });
+    list.filter(function (f) { return !f.held; }).forEach(function (f) { rs[f.reason] = (rs[f.reason] || 0) + 1; });
+    // past record months inside the period (month / year reports only – it has no weekly detail)
+    var pm = vctPastMonths(s, los, pastOf(s)), P = { months: 0, days: 0, periods: 0, loH: 0, done: 0, not: 0 };
+    if (kind === 'w') { if (pm.some(function (m) { return m.month >= fm && m.month <= tm; }) || (fm >= String(RULES.past_from || '2026-04') && fm <= String(RULES.past_to || '2026-12'))) pastNote = true; }
+    else pm.forEach(function (m, i) {
+      if (m.month < fm || m.month > tm) return;
+      var prev = i ? pm[i - 1].lo : {}; P.months++; P.days += m.days; P.periods += m.periods; P.loH += m.loH; if (!m.days) P.not++;
+      Object.keys(m.lo).forEach(function (id) { if (m.lo[id].s === 'd' && (prev[id] || {}).s !== 'd') P.done++; });
+    });
+    // status at the end of the period (past months up to then + app entries up to then)
+    var upto = all.filter(function (f) { return f.date <= to; }), pastUpto = pastOf(s).filter(function (r) { return r.month <= tm; });
+    var x = vctSectionStats(s, los, upto, RULES, to, pastUpto);
+    rows.push({ s: s, held: held.length, not: list.length - held.length, th: r1(th), pr: r1(pr), rv: r1(rv), att: poss ? pct(pres, poss) : null, rem: rem, done: done, reasons: rs, P: P, x: x, units: unitCounts(x.eng) });
+  });
+  return { R: Rg, ck: ck, rows: rows, pastNote: pastNote };
+}
+function repText(D) {
+  var out = ['*' + D.R.title + '*', vtLine()];
+  if (D.ck) out.push('📍 Check-in: ' + D.ck.days + '/' + D.ck.work + L(' कार्य-दिवस (', ' working days (') + D.ck.pct + '%)');
+  if (D.pastNote) out.push('ℹ ' + L('इस सप्ताह का अलग डेटा नहीं – पिछला रिकॉर्ड महीने-वार है; माह रिपोर्ट देखें।', 'No separate data for this week – the past record is month-wise; see the month report.'));
+  D.rows.forEach(function (r) {
+    var x = r.x, c = x.cnt, rk = Object.keys(r.reasons);
+    out.push('', '*' + secLabel(r.s) + '*');
+    if (r.P.months) out.push('📜 ' + L('पिछला रिकॉर्ड: ', 'Past record: ') + r.P.months + L(' माह, ', ' month(s), ') + r.P.days + L(' दिन, ', ' days, ') + r.P.periods + L(' period, LO घंटे जुड़े ', ' periods, LO hours added ') + r1(r.P.loH) + L(', LO पूरे ', ', LOs completed ') + r.P.done + (r.P.not ? L(', VE नहीं हुई: ', ', no VE: ') + r.P.not + L(' माह', ' month(s)') : ''));
+    if (r.held + r.not) out.push('📱 ' + L('ऐप से: सत्र ', 'From app: sessions ') + r.held + L(' हुए, ', ' held, ') + r.not + L(' नहीं', ' not') + (rk.length ? ' (' + rk.map(function (k) { return LL((NOT_HELD.filter(function (z) { return z[0] === k; })[0] || [k, k + '|' + k])[1]) + ' ' + r.reasons[k]; }).join(', ') + ')' : '') +
+      ' · ' + L('घंटे थ्यो. ', 'hours th ') + r.th + L(' / प्रै. ', ' / pr ') + r.pr + L(' / उप. ', ' / rem ') + r.rv + (r.att !== null ? ' · ' + L('उपस्थिति ', 'attendance ') + r.att + '%' : '') + (r.rem ? ' · ' + L('उपचारात्मक छात्र ', 'remedial students ') + r.rem : '') + ' · ' + L('LO पूरे ', 'LOs completed ') + r.done);
+    out.push('📊 ' + L('अवधि के अंत तक: कवरेज ', 'At period end: coverage ') + x.cov + '% · LO ✓' + c.v + ' ◉' + c.c + ' ◑' + (c.g + c.s) + ' ○' + c.n + ' / ' + x.loTotal +
+      ' · ' + L('इकाई ', 'units ') + '✓' + r.units.v + ' ◉' + r.units.c + ' ◑' + r.units.g + ' ○' + r.units.n +
+      ' · ' + L('थ्योरी ', 'theory ') + x.thU + '/' + x.thP + L(' घं., प्रैक्टिकल ', ' h, practical ') + x.prU + '/' + x.prP + L(' घं.', ' h'));
+    if (D.R.kind === 'y' && x.finish) out.push((x.finish.ok ? '✅ ' : '🔴 ') + L('सत्र-अंत (' + fmtDate(x.finish.end) + ') तक ', 'By term end (' + fmtDate(x.finish.end) + '): ') + (x.finish.ok ? L('पूरा होगा', 'will finish') : L('पूरा नहीं होगा – कमी ', 'won\'t finish – short ') + x.finish.short + L(' घं.', ' h')));
+  });
+  return out.join('\n');
+}
+function repPdf(D) {
+  var doc = PdfDoc(D.R.title); pdfHeader(doc, D.R.title);
+  if (D.ck) doc.p('📍 Check-in: ' + D.ck.days + ' / ' + D.ck.work + L(' कार्य-दिवस (', ' working days (') + D.ck.pct + '%)');
+  if (D.pastNote) doc.small(L('इस सप्ताह का अलग डेटा नहीं – पिछला रिकॉर्ड महीने-वार है; माह रिपोर्ट देखें।', 'No separate data for this week – the past record is month-wise; see the month report.'));
+  if (D.R.kind !== 'w' && D.rows.some(function (r) { return r.P.months; })) {
+    doc.p(L('पिछला रिकॉर्ड (अप्रैल–दिसंबर) – इस अवधि में', 'Past record (April–December) – in this period'));
+    doc.table([L('कक्षा', 'Class'), L('माह', 'Months'), L('दिन', 'Days'), 'Period', L('LO घं. जुड़े', 'LO h added'), L('LO पूरे', 'LOs done'), L('VE नहीं (माह)', 'No VE (months)')],
+      D.rows.map(function (r) { return [L('कक्षा ', 'Class ') + r.s.cls + ' ' + r.s.jrName, r.P.months, r.P.days, r.P.periods, r1(r.P.loH), r.P.done, r.P.not]; }), [0.3, 0.1, 0.1, 0.1, 0.14, 0.12, 0.14]);
+  }
+  doc.p(L('ऐप की एंट्री – इस अवधि में', 'App entries – in this period'));
+  doc.table([L('कक्षा', 'Class'), L('सत्र हुए', 'Held'), L('नहीं', 'Not'), L('थ्यो. घं.', 'Th h'), L('प्रै. घं.', 'Pr h'), L('उप. घं.', 'Rem h'), L('उपस्थिति', 'Att.'), L('उप. छात्र', 'Rem st.'), L('LO पूरे', 'LOs done')],
+    D.rows.map(function (r) { return [L('कक्षा ', 'Class ') + r.s.cls + ' ' + r.s.jrName, r.held, r.not, r.th, r.pr, r.rv, r.att === null ? '—' : r.att + '%', r.rem, r.done]; }), [0.28, 0.08, 0.07, 0.08, 0.08, 0.08, 0.11, 0.1, 0.12]);
+  doc.p(L('अवधि के अंत तक स्थिति', 'Status at period end'));
+  doc.table([L('कक्षा', 'Class'), L('कवरेज', 'Cov.'), L('LO सत्या./पूर्ण/जारी/नहीं', 'LO ver./done/going/not'), L('इकाई सत्या./पूर्ण/जारी/नहीं', 'Units ver./done/going/not'), L('थ्योरी घं.', 'Theory h'), L('प्रैक्टिकल घं.', 'Practical h')].concat(D.R.kind === 'y' ? [L('सत्र-अंत तक', 'Term end')] : []),
+    D.rows.map(function (r) { var x = r.x, c = x.cnt; return [L('कक्षा ', 'Class ') + r.s.cls + ' ' + r.s.jrName, x.cov + '%', c.v + '/' + c.c + '/' + (c.g + c.s) + '/' + c.n, r.units.v + '/' + r.units.c + '/' + r.units.g + '/' + r.units.n, x.thU + '/' + x.thP, x.prU + '/' + x.prP].concat(D.R.kind === 'y' ? [x.finish ? (x.finish.ok ? '✅' : '🔴 −' + x.finish.short + 'h') : '—'] : []); }),
+    D.R.kind === 'y' ? [0.26, 0.08, 0.15, 0.15, 0.12, 0.12, 0.12] : [0.3, 0.1, 0.16, 0.16, 0.14, 0.14]);
+  doc.save('VE_Report_' + D.R.kind + '_' + D.R.key + '.pdf');
+}
+function reportModal() {
+  var t = today(), kind = 'm', opts = {
+    w: function () { var o = [], w = weekStart(t); for (var i = 0; i < 8; i++) { o.push([w, fmtDate(w).slice(0, 5) + ' – ' + fmtDate(addDays(w, 6)).slice(0, 5)]); w = addDays(w, -7); } return o; },
+    m: function () { var o = [], a = acadStart(t), m = t.slice(0, 7), y = Number(a.slice(0, 4)); for (var k = 0; k < 24; k++) { var d = new Date(y, 3 + k, 1), ym = d.getFullYear() + '-' + pad(d.getMonth() + 1); if (ym > m) break; o.unshift([ym, monthName(ym)]); } return o; },
+    y: function () { var a = acadStart(t); return [[a, a.slice(0, 4) + '–' + String(Number(a.slice(0, 4)) + 1).slice(2)], [(Number(a.slice(0, 4)) - 1) + '-04-01', (Number(a.slice(0, 4)) - 1) + '–' + a.slice(2, 4)]]; }
+  }, key = opts.m()[0][0];
+  modal('<h2>🗓 ' + L('रिपोर्ट', 'Report') + ' ' + qh('monthly') + '</h2>' + chipRow('rk', [['w', L('साप्ताहिक', 'Weekly')], ['m', L('मासिक', 'Monthly')], ['y', L('वार्षिक (शैक्षणिक वर्ष)', 'Yearly (academic year)')]], kind) +
+    '<div id="rpKeys" style="margin-top:6px"></div><div id="rpBox"></div>' +
+    '<div class="share-row"><button class="btn ghost" id="mWa">💬 WhatsApp</button><button class="btn ghost" id="mPdf">📄 PDF ' + L('डाउनलोड', 'download') + '</button></div><div class="btns"><button class="btn" id="mX">' + L('बंद करें', 'Close') + '</button></div>', function (b) {
+    function keys() { var o = opts[kind](); if (!o.some(function (x) { return x[0] === key; })) key = o[0][0]; $('#rpKeys', b).innerHTML = '<select id="rpSel">' + o.map(function (x) { return '<option value="' + x[0] + '"' + (x[0] === key ? ' selected' : '') + '>' + esc(x[1]) + '</option>'; }).join('') + '</select>'; $('#rpSel', b).onchange = function () { key = this.value; draw(); }; }
+    function draw() { $('#rpBox', b).innerHTML = '<pre class="small" style="white-space:pre-wrap;background:var(--pearl);padding:8px;border-radius:8px;max-height:46vh;overflow:auto">' + esc(repText(repData(kind, key)).replace(/\*/g, '')) + '</pre>'; }
+    bindChipRow(b, 'rk', function (v) { kind = v; key = ''; keys(); draw(); }); keys(); draw();
+    $('#mWa', b).onclick = function () { shareWA(repText(repData(kind, key))); };
+    $('#mPdf', b).onclick = function () { repPdf(repData(kind, key)); };
+    $('#mX', b).onclick = closeModal;
+  });
+}
+
+/* ================= v2.7 MY ENTRIES: past-record months ================= */
+function pastEntriesHtml() {
+  var rows = []; mySections().forEach(function (s) { pastOf(s).forEach(function (r) { rows.push({ s: s, r: r }); }); });
+  if (!rows.length) return '';
+  rows.sort(function (a, b) { return a.s.id === b.s.id ? (a.r.month < b.r.month ? 1 : -1) : (secLabel(a.s) < secLabel(b.s) ? -1 : 1); });
+  return '<h2 style="margin-top:16px">📜 ' + L('पिछला रिकॉर्ड (अप्रैल–दिसंबर)', 'Past record (April–December)') + '</h2><div class="card">' + rows.map(function (o) {
+    var r = o.r, lo = r.lo || {}, d = 0, p = 0; Object.keys(lo).forEach(function (k) { if (lo[k].s === 'd') d++; else if (lo[k].s === 'p') p++; });
+    var held = r.status === 'stale';
+    return '<div class="ent" data-pid="' + esc(r.id) + '"><div class="d">' + esc(LL(PAST_MON[Number(r.month.slice(5, 7)) - 1]).slice(0, LANG === 'hi' ? 6 : 3)) + '<small>' + r.month.slice(0, 4) + '</small></div><div class="b"><b class="small">' + esc(secLabel(o.s)) + '</b>' +
+      '<div class="tiny muted">' + (r.days ? r.days + L(' दिन · ', ' days · ') + (r.periods || r.days) + ' period · ' : L('VE नहीं हुई · ', 'no VE · ')) + L('LO पूरे ', 'LOs done ') + d + L(', आंशिक ', ', partial ') + p + ' · +' + r1(num(r.loH)) + L(' घं.', ' h') + (r.warn ? ' · ⚠ ' + L('घंटे', 'hours') : '') + '</div></div>' +
+      '<span class="badge ' + (held ? 'void' : r.sync === 'synced' ? 'synced' : 'pending') + '">' + (held ? '⚠ ' + L('दोबारा भरें', 'Update') : r.sync === 'synced' ? 'Synced' : L('बाकी', 'Pending')) + '</span></div>';
+  }).join('') + '</div>';
+}
+function pastDetail(id) {
+  var r = S.forms.filter(function (x) { return x.id === id; })[0]; if (!r) return;
+  var sec = findSec(r.secId), los = sec ? losOf(sec) : [], byId = {}; los.forEach(function (l) { byId[l.id] = l; });
+  var units = pUnits(los), lo = r.lo || {}, stTxt = { d: '✓ ' + L('पूरा', 'Done'), p: '◑ ' + L('आंशिक', 'Partial'), n: '○ ' + L('शुरू नहीं', 'Not started') };
+  var body = units.map(function (u) {
+    var ls = u.los.filter(function (l) { return lo[l.id] && lo[l.id].s && lo[l.id].s !== 'n'; }); if (!ls.length) return '';
+    return '<div class="past-unit" style="padding:8px"><b class="small">' + esc(u.p + '-' + u.u + ' ' + u.name) + '</b>' + ls.map(function (l) {
+      var x = lo[l.id], h = vctPastHours(l, x), tp = x.s === 'p' ? (l.tt || []).filter(function (t, i) { return (x.tt || []).indexOf(i) >= 0; }).map(function (t) { return '📖 ' + t; }).concat((l.pa || []).filter(function (t, i) { return (x.pa || []).indexOf(i) >= 0; }).map(function (t) { return '🛠 ' + t; })) : [];
+      return '<div class="past-lo" style="padding:6px 8px"><div class="small"><b>' + esc(l.p + '-' + l.u + '.' + l.n) + '</b> ' + esc(LANG === 'hi' && l.h ? l.h : l.s) + '</div><div class="tiny">' + stTxt[x.s] + ' · ' + L('थ्यो. ', 'th ') + r1(h.th) + L(' + प्रै. ', ' + pr ') + r1(h.pr) + L(' घं.', ' h') +
+        (x.s === 'p' && x.tp !== undefined ? ' · ' + L('थ्योरी ', 'theory ') + x.tp + '%' : '') + (x.s === 'p' && x.pp !== undefined ? ' · ' + L('प्रैक्टिकल ', 'practical ') + x.pp + '%' : '') + '</div>' + (tp.length ? '<div class="tiny muted">' + tp.map(esc).join(' · ') + '</div>' : '') + '</div>';
+    }).join('') + '</div>';
+  }).join('');
+  var canEdit = pastOpen();
+  modal('<h2>📜 ' + esc(monName(r.month)) + '</h2><p class="small muted">' + esc(sec ? secLabel(sec) : r.jrName) + ' · ' + L('जमा: ', 'Submitted: ') + fmtDT(r.created) + '</p>' +
+    (r.status === 'stale' ? '<div class="alert err">⚠ ' + L('पिछले महीने में बदलाव – यह महीना दोबारा भरना है।', 'An earlier month changed – this month must be submitted again.') + '</div>' : '') +
+    '<p class="small">' + (r.days ? L('VE कक्षाएँ: ', 'VE classes: ') + r.days + L(' दिन · ', ' days · ') + (r.periods || r.days) + ' period' : L('VE नहीं हुई – ', 'No VE – ') + esc(r.reason === 'Other' ? r.reasonOther : LL((NOT_HELD.filter(function (z) { return z[0] === r.reason; })[0] || [r.reason, r.reason + '|' + r.reason])[1]))) +
+    ' · ' + L('इस माह जोड़े गए LO घंटे: ', 'LO hours added this month: ') + r1(num(r.loH)) + (r.cap !== undefined ? ' / ' + L('उपलब्ध ', 'available ') + r.cap : '') + '</p>' +
+    (body || '<p class="small muted">' + L('कोई LO शुरू नहीं', 'No LO started') + '</p>') +
+    '<div class="btns">' + (canEdit && sec ? '<button class="btn ghost" id="pdEdit">✎ ' + L('बदलें', 'Change') + '</button>' : '') + '<button class="btn" id="pdX">' + L('बंद करें', 'Close') + '</button></div>', function (b) {
+    $('#pdX', b).onclick = closeModal;
+    var e = $('#pdEdit', b); if (e) e.onclick = function () { closeModal(); S._pastSec = r.secId; S._pastMon = r.month; route('#past'); };
+  });
+}

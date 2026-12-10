@@ -899,8 +899,10 @@ function viewEntries() {
       '<div class="tiny muted">' + (f.held ? f.periods + L(' पीरियड · ', ' period(s) · ') + f.hours + L(' घं. · ', ' h · ') + (f.los || []).length + ' LO · ' + f.present + L(' उपस्थित', ' present') : L('नहीं हुई', 'Not held')) + '</div></div>' +
       '<span class="badge ' + (f.status === 'void' ? 'void' : f.sync === 'synced' ? 'synced' : 'pending') + '">' + (f.status === 'void' ? 'Void' : f.sync === 'synced' ? 'Synced' : L('बाकी', 'Pending')) + '</span></div>';
   }).join('') + '</div>';
+  h += pastEntriesHtml();
   render(h);
   $$('[data-id]').forEach(function (r) { r.onclick = function () { entryDetail(r.dataset.id); }; });
+  $$('[data-pid]').forEach(function (r) { r.onclick = function () { pastDetail(r.dataset.pid); }; });
 }
 function entryDetail(id) {
   var f = S.forms.filter(function (x) { return x.id === id; })[0], sec = findSec(f.secId), cur = sec && S.cur[sec.jr];
